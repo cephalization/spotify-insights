@@ -1,0 +1,166 @@
+import { refreshExternalAuth } from 'remix/auth'
+
+import { isExpired } from '../oauth.ts'
+import { clearUserTokens, getUserTokens, saveUserTokens } from '../users.ts'
+import { spotifyProvider } from './provider.ts'
+import type {
+  Paging,
+  PlaylistItem,
+  RecentlyPlayedResponse,
+  SavedTrack,
+  SpotifyArtist,
+  SpotifyPlaylist,
+  SpotifyTrack,
+  TimeRange,
+} from './types.ts'
+
+const API = 'https://api.spotify.com/v1'
+
+export class SpotifyAuthError extends Error {
+  override name = 'SpotifyAuthError'
+}
+
+/** Dev Mode quotas are per developer account (July 2026); a 429 with this reason won't clear quickly. */
+export class SpotifyQuotaError extends Error {
+  override name = 'SpotifyQuotaError'
+  constructor(public retryAfterSeconds: number | null) {
+    super('Spotify API quota exceeded for this developer account. Try again later.')
+  }
+}
+
+export class SpotifyApiError extends Error {
+  override name = 'SpotifyApiError'
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+export interface SpotifyClient {
+  get<T>(path: string, params?: Record<string, string | number | undefined>): Promise<T>
+  paginate<T>(path: string, params?: Record<string, string | number | undefined>, max?: number): Promise<T[]>
+  me(): Promise<{ id: string; display_name: string | null }>
+  recentlyPlayed(afterMs?: number | null): Promise<RecentlyPlayedResponse>
+  topTracks(range: TimeRange, limit?: number): Promise<SpotifyTrack[]>
+  topArtists(range: TimeRange, limit?: number): Promise<SpotifyArtist[]>
+  track(id: string): Promise<SpotifyTrack>
+  playlist(id: string): Promise<SpotifyPlaylist>
+  myPlaylists(): Promise<SpotifyPlaylist[]>
+  playlistTracks(id: string): Promise<SpotifyTrack[]>
+  savedTracks(max?: number): Promise<SpotifyTrack[]>
+}
+
+export function createSpotifyClient(userId: string, fetchImpl: typeof fetch = fetch): SpotifyClient {
+  let tokensPromise: ReturnType<typeof getUserTokens> | undefined
+
+  async function accessToken(forceRefresh = false): Promise<string> {
+    tokensPromise ??= getUserTokens(userId)
+    let tokens = await tokensPromise
+    if (!tokens) throw new SpotifyAuthError('Not connected to Spotify. Log in again.')
+
+    if (forceRefresh || isExpired(tokens)) {
+      try {
+        tokens = (await refreshExternalAuth(spotifyProvider, tokens)).tokens
+      } catch (error) {
+        clearUserTokens(userId)
+        throw new SpotifyAuthError(`Spotify session expired: ${(error as Error).message}`)
+      }
+      await saveUserTokens(userId, tokens)
+      tokensPromise = Promise.resolve(tokens)
+    }
+    return tokens.accessToken
+  }
+
+  async function request<T>(url: string, attempt = 0): Promise<T> {
+    let response = await fetchImpl(url, {
+      headers: { Authorization: `Bearer ${await accessToken(attempt > 0 && attempt < 2)}` },
+    })
+
+    if (response.status === 401 && attempt === 0) return request<T>(url, 1)
+
+    if (response.status === 429) {
+      let retryAfter = Number(response.headers.get('Retry-After') ?? '') || null
+      let body = (await response.json().catch(() => null)) as { reason?: string } | null
+      if (body?.reason === 'QUOTA_EXCEEDED') throw new SpotifyQuotaError(retryAfter)
+      // Ordinary rolling-window rate limit: wait it out once if the wait is short.
+      if (attempt < 3 && retryAfter !== null && retryAfter <= 15) {
+        await Bun.sleep(retryAfter * 1000)
+        return request<T>(url, 2 + attempt)
+      }
+      throw new SpotifyApiError(429, `Spotify rate limit hit; retry after ${retryAfter ?? '?'}s`)
+    }
+
+    if (!response.ok) {
+      let detail = await response.text()
+      throw new SpotifyApiError(response.status, `Spotify ${response.status} for ${url}: ${detail}`)
+    }
+    return (await response.json()) as T
+  }
+
+  function buildUrl(path: string, params: Record<string, string | number | undefined> = {}) {
+    let url = new URL(path.startsWith('http') ? path : `${API}${path}`)
+    for (let [key, value] of Object.entries(params)) {
+      if (value !== undefined) url.searchParams.set(key, String(value))
+    }
+    return url.toString()
+  }
+
+  let client: SpotifyClient = {
+    get: (path, params) => request(buildUrl(path, params)),
+
+    async paginate<T>(path: string, params = {}, max = 10_000) {
+      let results: T[] = []
+      let next: string | null = buildUrl(path, { limit: 50, ...params })
+      while (next && results.length < max) {
+        let page: Paging<T> = await request<Paging<T>>(next)
+        results.push(...page.items)
+        next = page.next
+      }
+      return results.slice(0, max)
+    },
+
+    me: () => client.get('/me'),
+
+    recentlyPlayed: (afterMs) =>
+      client.get('/me/player/recently-played', { limit: 50, after: afterMs ?? undefined }),
+
+    topTracks: async (range, limit = 50) =>
+      (await client.get<Paging<SpotifyTrack>>('/me/top/tracks', { time_range: range, limit })).items,
+
+    topArtists: async (range, limit = 50) =>
+      (await client.get<Paging<SpotifyArtist>>('/me/top/artists', { time_range: range, limit })).items,
+
+    // Batch endpoints (GET /tracks?ids=) were removed for Dev Mode apps in Feb 2026.
+    track: (id) => client.get(`/tracks/${id}`),
+
+    playlist: (id) => client.get(`/playlists/${id}`, { fields: 'id,uri,name,images,owner(id,display_name)' }),
+
+    myPlaylists: () => client.paginate<SpotifyPlaylist>('/me/playlists'),
+
+    async playlistTracks(id) {
+      let entries = await client.paginate<PlaylistItem>(`/playlists/${id}/items`)
+      return entries
+        .map((entry) => entry.item ?? entry.track)
+        .filter((item): item is SpotifyTrack => item?.type === 'track' && !item.is_local)
+    },
+
+    async savedTracks(max) {
+      let saved = await client.paginate<SavedTrack>('/me/tracks', {}, max)
+      return saved.map((entry) => entry.track).filter((track) => track && !track.is_local)
+    },
+  }
+
+  return client
+}
+
+export function pickImage(images: { url: string; width: number | null }[] | null | undefined, target = 300) {
+  if (!images?.length) return null
+  let sorted = [...images].sort((a, b) => (a.width ?? 0) - (b.width ?? 0))
+  return (sorted.find((image) => (image.width ?? 0) >= target) ?? sorted.at(-1))!.url
+}
+
+export function idFromUri(uri: string) {
+  return uri.split(':').at(-1)!
+}

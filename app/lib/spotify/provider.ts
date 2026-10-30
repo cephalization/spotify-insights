@@ -1,0 +1,79 @@
+import { createOAuthProvider } from 'remix/auth'
+
+import { env } from '../../env.ts'
+import { createCodeChallenge, getCallbackCode, requestTokens } from '../oauth.ts'
+import type { SpotifyUser } from './types.ts'
+
+const AUTHORIZE_URL = 'https://accounts.spotify.com/authorize'
+const TOKEN_URL = 'https://accounts.spotify.com/api/token'
+
+export const SPOTIFY_SCOPES = [
+  'user-read-recently-played',
+  'user-top-read',
+  'user-library-read',
+  'playlist-read-private',
+  'playlist-read-collaborative',
+]
+
+export const spotifyRedirectUri = new URL('/auth/spotify/callback', env.appOrigin).toString()
+
+const tokenEndpoint = {
+  tokenEndpoint: TOKEN_URL,
+  clientId: env.spotify.clientId,
+  clientSecret: env.spotify.clientSecret,
+}
+
+/**
+ * Spotify isn't one of Remix's built-in providers, so this plugs Spotify's authorization-code + PKCE
+ * flow into `createOAuthProvider()`. Remix handles state, the PKCE verifier, and the session
+ * transaction; this module only knows Spotify's endpoints.
+ */
+export const spotifyProvider = createOAuthProvider<SpotifyUser, 'spotify'>('spotify', {
+  async createAuthorizationURL(transaction) {
+    let url = new URL(AUTHORIZE_URL)
+    url.search = new URLSearchParams({
+      client_id: env.spotify.clientId,
+      response_type: 'code',
+      redirect_uri: spotifyRedirectUri,
+      scope: SPOTIFY_SCOPES.join(' '),
+      state: transaction.state,
+      code_challenge_method: 'S256',
+      code_challenge: await createCodeChallenge(transaction.codeVerifier),
+    }).toString()
+    return url
+  },
+
+  async handleCallback(context, transaction) {
+    let tokens = await requestTokens(tokenEndpoint, {
+      grant_type: 'authorization_code',
+      code: getCallbackCode(context.url),
+      redirect_uri: spotifyRedirectUri,
+      code_verifier: transaction.codeVerifier,
+    })
+
+    let response = await fetch('https://api.spotify.com/v1/me', {
+      headers: { Authorization: `Bearer ${tokens.accessToken}` },
+    })
+    if (!response.ok) {
+      throw new Error(`Failed to load Spotify profile (${response.status}): ${await response.text()}`)
+    }
+    let profile = (await response.json()) as SpotifyUser
+
+    return {
+      provider: 'spotify',
+      account: { provider: 'spotify', providerAccountId: profile.id },
+      profile,
+      tokens,
+    }
+  },
+
+  async refreshTokens(tokens) {
+    if (!tokens.refreshToken) throw new Error('No Spotify refresh token stored; log in again.')
+    let refreshed = await requestTokens(tokenEndpoint, {
+      grant_type: 'refresh_token',
+      refresh_token: tokens.refreshToken,
+    })
+    // Spotify only sometimes rotates the refresh token.
+    return { ...refreshed, refreshToken: refreshed.refreshToken ?? tokens.refreshToken }
+  },
+})

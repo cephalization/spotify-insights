@@ -1,0 +1,96 @@
+/* Remix's generated css() rules live in the `rmx` layer; slot it between Tailwind's base and utilities
+   so utilities can still override component styles. */
+@layer theme, base, rmx, components, utilities;
+
+@import 'tailwindcss';
+
+@source '../';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: 'InterVariable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'InterVariable', ui-sans-serif, system-ui, sans-serif;
+
+  --color-ink-950: oklch(0.13 0.008 260);
+  --color-ink-900: oklch(0.17 0.01 260);
+  --color-ink-850: oklch(0.2 0.012 260);
+  --color-ink-800: oklch(0.24 0.014 260);
+  --color-ink-700: oklch(0.32 0.016 260);
+  --color-ink-500: oklch(0.55 0.015 260);
+  --color-ink-400: oklch(0.68 0.012 260);
+  --color-ink-200: oklch(0.88 0.006 260);
+  --color-ink-50: oklch(0.98 0.002 260);
+
+  --color-brand-300: oklch(0.86 0.17 150);
+  --color-brand-400: oklch(0.8 0.2 148);
+  --color-brand-500: oklch(0.72 0.2 148);
+  --color-brand-600: oklch(0.62 0.17 150);
+
+  --color-accent-400: oklch(0.75 0.16 300);
+  --color-accent-500: oklch(0.65 0.2 300);
+
+  --animate-rise: rise 400ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      translate: 0 8px;
+    }
+  }
+}
+
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-ink-950 text-ink-50 font-sans antialiased;
+    background-image:
+      radial-gradient(60rem 40rem at 10% -10%, oklch(0.72 0.2 148 / 0.12), transparent 60%),
+      radial-gradient(50rem 30rem at 100% 0%, oklch(0.65 0.2 300 / 0.1), transparent 60%);
+    background-attachment: fixed;
+  }
+
+  ::selection {
+    @apply bg-brand-500/40;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand-400;
+  }
+}
+
+/* Cross-document view transitions smooth over full-document navigations (downloads, OAuth redirects). */
+@view-transition {
+  navigation: auto;
+}
+
+@utility card {
+  @apply rounded-2xl border border-white/8 bg-ink-900/70 shadow-xl shadow-black/20 backdrop-blur-xl;
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+@utility btn-primary {
+  @apply btn bg-brand-500 text-ink-950 hover:bg-brand-400 active:scale-[0.98];
+}
+
+@utility btn-ghost {
+  @apply btn border border-white/10 bg-white/5 text-ink-50 hover:bg-white/10;
+}
+
+@utility input {
+  @apply rounded-lg border border-white/10 bg-ink-850 px-3 py-2 text-sm text-ink-50 [color-scheme:dark] focus:border-brand-500 focus:outline-none;
+}
+
+@utility chip {
+  @apply cursor-pointer rounded-full px-3 py-1.5 text-sm font-medium text-ink-400 transition hover:bg-white/5 hover:text-ink-50 aria-[current=page]:bg-white/10 aria-[current=page]:text-ink-50;
+}
+
+@utility eyebrow {
+  @apply text-xs font-semibold tracking-[0.14em] text-ink-400 uppercase;
+}

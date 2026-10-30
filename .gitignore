@@ -1,0 +1,9 @@
+node_modules/
+/data/
+/public/app.css
+.env
+.env.local
+/tmp/
+.DS_Store
+/secrets/
+*.p8

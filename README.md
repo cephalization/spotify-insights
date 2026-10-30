@@ -1,0 +1,105 @@
+# Spotify Insights
+
+A private, self-hosted dashboard for your Spotify listening. It shows your most-played tracks, artists, albums and playlists for **any** date range, and can move playlists, Liked Songs, or top tracks to other services.
+
+Built on **Bun 1.4** and **Remix 3**, with Tailwind CSS v4. Your data stays on your machine in SQLite.
+
+```sh
+bun install
+bun run setup     # asks for your Spotify app's client ID/secret, writes .env
+bun run dev       # http://127.0.0.1:44100
+```
+
+Want to see the UI first? `bun run demo` starts the app with two years of generated listening data and no Spotify account.
+
+## Why it works this way (the 2026 Spotify API)
+
+Spotify's Web API has narrowed a lot. This app is designed around what's still available:
+
+| Limitation | What this app does |
+| --- | --- |
+| `/me/top` only has fixed ~4 week / ~6 month / ~1 year windows, and no top albums or top playlists | Computes rankings itself from a local play log, for any range. Spotify's own lists are still shown on **Spotify's Top**. |
+| `/me/player/recently-played` returns only the last 50 plays | **Imports Spotify's Extended Streaming History export** (every stream since your account was created), then polls recently-played with `Bun.cron` to stay current. |
+| The export doesn't record the playlist a song was played from | Synced plays keep their `context`, so "top playlists" builds up from the day you start syncing. |
+| Feb 2026 Dev Mode rules: no batch endpoints, playlist items only for playlists you own or collaborate on, Premium required, 5 users | Looks up tracks one at a time with a cache and a small per-sync budget, and labels playlists it can't read. `QUOTA_EXCEEDED` 429s are surfaced instead of retried. |
+| Loopback redirect URIs must be IPs | Defaults to `http://127.0.0.1:44100`, not `localhost`. |
+
+## Spotify app setup
+
+1. Go to [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard), create an app, and choose **Web API**.
+2. Add the redirect URI `http://127.0.0.1:44100/auth/spotify/callback`.
+3. Run `bun run setup`, or copy `.env.example` to `.env` and fill it in.
+
+Scopes requested (read-only): `user-read-recently-played user-top-read user-library-read playlist-read-private playlist-read-collaborative`.
+
+## Getting your full history
+
+1. Open [spotify.com/account/privacy](https://www.spotify.com/account/privacy/) and request **Extended streaming history**. Spotify says it can take up to 30 days; it's usually faster.
+2. Upload `my_spotify_data.zip` on **Data & Sync**, or run `bun run import ~/Downloads/my_spotify_data.zip`.
+
+Both the extended format (`Streaming_History_Audio_*.json`) and the basic one-year format (`StreamingHistory_music_*.json`) are supported. Re-imports are idempotent. A play seen by both the export and the sync is stored only once.
+
+## Transfers
+
+On **Transfer**, pick a source (Liked Songs, a playlist you own, or your top 50 for a range), then either:
+
+- **Download** it as CSV (title, artist, album, ISRC), JSON, or XSPF. Most transfer tools accept these.
+- **Send it to a service.** Tracks are matched by ISRC first, then by search. Each transfer runs as a background job with a per-track match report.
+  - **Apple Music**: matches by ISRC, then searches by artist and title (search results by other artists are rejected). Creates a playlist in your library. Setup is below.
+  - **TIDAL**: set `TIDAL_CLIENT_ID`/`TIDAL_CLIENT_SECRET` ([developer.tidal.com](https://developer.tidal.com)). Supports ISRC lookup.
+  - **YouTube Music**: set `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` (enable the YouTube Data API v3). Search only. The default quota allows roughly 60 tracks per day.
+
+### Apple Music setup
+
+Apple Music doesn't use an OAuth redirect. The server signs a short-lived **developer token** (an ES256 JWT) with your MusicKit key. **MusicKit JS** in the browser trades it for a **Music User Token** when you sign in, and that token is stored encrypted like the other connections.
+
+1. Join the Apple Developer Program ($99/yr). You also need an active Apple Music subscription to write playlists.
+2. In [Certificates, IDs & Profiles](https://developer.apple.com/account/resources/identifiers/list/musicId), create a **Media ID**, then under [Keys](https://developer.apple.com/account/resources/authkeys/list) create a key with **Media Services (MusicKit)** enabled. Download the `.p8` file. Apple only lets you download it once.
+3. Add to `.env`:
+   ```sh
+   APPLE_MUSIC_TEAM_ID=ABCDE12345          # top right of the developer portal
+   APPLE_MUSIC_KEY_ID=XYZ987WVU6           # shown next to the key
+   APPLE_MUSIC_PRIVATE_KEY_PATH=./secrets/AuthKey_XYZ987WVU6.p8
+   ```
+4. Go to **Transfer → Connect Apple Music → Sign in with Apple Music**.
+
+The developer token includes an `origin` claim for `APP_ORIGIN`, so it only works from this app's pages. Music User Tokens can't be refreshed and expire after about six months. When that happens, the transfer stops with a "reconnect Apple Music" message.
+
+Adding a service means implementing `Destination` in `app/lib/transfer/` and registering it in `destinations.ts`.
+
+> The Apple Music, TIDAL and YouTube adapters follow the current public API docs and are covered by tests with mocked APIs, but haven't been run against live accounts. Expect to adjust request details the first time you connect.
+
+## What's used from the stack
+
+**Bun**: `Bun.serve` (with a native `routes` entry for `/healthz`), `bun:sqlite` (WAL), in-process `Bun.cron` for syncing, `Bun.inflateSync` for a small ZIP reader (since `Bun.Archive` handles tar but not ZIP), `Bun.Glob` in the import CLI, `bun test`, `bun run --parallel`, automatic `.env` loading, and native **Temporal** for date math.
+
+**Remix 3**: typed route map (`remix/routes`), controllers and middleware, server-rendered components with `clientEntry()` islands (range picker, pending forms, live job progress), Navigation API–enhanced links and forms, `remix/auth` with a custom Spotify OAuth/PKCE provider, session and auth middleware, `cop()` cross-origin protection, and an on-demand asset server (no bundler).
+
+**Styling**: Tailwind v4 (CSS-first `@theme`, `@utility`, OKLCH tokens), placed in a cascade layer next to Remix's `rmx` layer. Charts are server-rendered SVG with no client JS.
+
+## Layout
+
+```txt
+server.ts                 Bun.serve + Bun.cron sync + graceful shutdown
+app/routes.ts             typed URL contract (also used by browser modules)
+app/router.ts             middleware stack + controller mapping
+app/actions/              controllers + route-owned pages
+app/ui/                   shared layout, SVG charts; ui/public/ = hydrated client entries
+app/lib/                  db, crypto, Spotify client/provider, history import, sync, stats, transfer
+scripts/                  setup, import, sync, demo
+test/                     bun test: parsing, stats, crypto, full OAuth + routes flow
+```
+
+## Commands
+
+```sh
+bun run dev        # Tailwind watcher + bun --watch server
+bun run start      # production (minified CSS, fingerprinted assets)
+bun run demo       # generated data, no Spotify needed
+bun run import <zip|dir|json…>
+bun run sync       # one-off sync (usable from an OS scheduler)
+bun test
+bun run typecheck  # TypeScript 7
+```
+
+OAuth tokens are encrypted at rest (AES-256-GCM, key derived from `SESSION_SECRET`). Rotating the secret signs everyone out and requires reconnecting.

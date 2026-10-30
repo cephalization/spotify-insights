@@ -1,0 +1,141 @@
+import { Database } from 'bun:sqlite'
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+
+import { env } from '../env.ts'
+
+// Each entry runs once, in order. PRAGMA user_version tracks how many have been applied.
+const migrations = [
+  /* sql */ `
+  CREATE TABLE users (
+    id TEXT PRIMARY KEY,               -- Spotify user id
+    display_name TEXT,
+    image_url TEXT,
+    tokens TEXT,                       -- AES-GCM encrypted OAuth token bundle
+    last_synced_at INTEGER,            -- ms epoch of the last successful sync
+    sync_cursor INTEGER,               -- played_at (ms) of the newest synced play
+    created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+  );
+
+  CREATE TABLE tracks (
+    uri TEXT PRIMARY KEY,              -- spotify:track:...
+    name TEXT NOT NULL,
+    artist_name TEXT NOT NULL,
+    artist_uri TEXT,
+    album_name TEXT,
+    album_uri TEXT,
+    isrc TEXT,
+    duration_ms INTEGER,
+    image_url TEXT,
+    enriched_at INTEGER                -- set once we've fetched full metadata from the API
+  );
+
+  CREATE TABLE plays (
+    id INTEGER PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    played_at INTEGER NOT NULL,        -- ms epoch, when playback ended
+    local_day TEXT NOT NULL,           -- YYYY-MM-DD in the server's time zone (computed with Temporal)
+    local_hour INTEGER NOT NULL,       -- 0-23
+    local_weekday INTEGER NOT NULL,    -- 0 = Monday … 6 = Sunday
+    track_uri TEXT,
+    track_name TEXT NOT NULL,
+    artist_name TEXT NOT NULL,
+    album_name TEXT,
+    ms_played INTEGER NOT NULL,
+    ms_played_estimated INTEGER NOT NULL DEFAULT 0,
+    context_type TEXT,                 -- playlist | album | artist | collection ...
+    context_uri TEXT,
+    source TEXT NOT NULL,              -- history | sync
+    skipped INTEGER,
+    reason_end TEXT,
+    platform TEXT
+  );
+  CREATE UNIQUE INDEX plays_dedupe ON plays (user_id, played_at, track_name);
+  CREATE INDEX plays_user_time ON plays (user_id, played_at);
+  CREATE INDEX plays_user_track ON plays (user_id, track_uri, played_at);
+  CREATE INDEX plays_user_context ON plays (user_id, context_uri);
+
+  CREATE TABLE contexts (
+    uri TEXT PRIMARY KEY,              -- spotify:playlist:... etc.
+    type TEXT NOT NULL,
+    name TEXT,
+    image_url TEXT,
+    owner_name TEXT,
+    fetched_at INTEGER
+  );
+
+  CREATE TABLE imports (
+    id INTEGER PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    filename TEXT NOT NULL,
+    rows_read INTEGER NOT NULL,
+    rows_inserted INTEGER NOT NULL,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+  );
+
+  CREATE TABLE connections (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    service TEXT NOT NULL,             -- tidal | youtube
+    account_name TEXT,
+    account_meta TEXT,                 -- JSON blob of service-specific details (e.g. country code)
+    tokens TEXT NOT NULL,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+    PRIMARY KEY (user_id, service)
+  );
+
+  CREATE TABLE transfer_jobs (
+    id INTEGER PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,              -- serialized TransferSource
+    source_name TEXT NOT NULL,
+    destination TEXT NOT NULL,
+    status TEXT NOT NULL,              -- queued | matching | writing | done | failed
+    total INTEGER NOT NULL DEFAULT 0,
+    processed INTEGER NOT NULL DEFAULT 0,
+    matched INTEGER NOT NULL DEFAULT 0,
+    playlist_url TEXT,
+    error TEXT,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+    updated_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+  );
+
+  CREATE TABLE transfer_items (
+    job_id INTEGER NOT NULL REFERENCES transfer_jobs(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    track_name TEXT NOT NULL,
+    artist_name TEXT NOT NULL,
+    isrc TEXT,
+    status TEXT NOT NULL,              -- pending | matched | not_found | error
+    match_method TEXT,                 -- isrc | search
+    dest_id TEXT,
+    dest_title TEXT,
+    error TEXT,
+    PRIMARY KEY (job_id, position)
+  );
+  `,
+]
+
+export type DB = Database
+
+export function openDatabase(filename = env.databasePath): Database {
+  if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true })
+
+  let db = new Database(filename, { create: true, strict: true })
+  db.run('PRAGMA journal_mode = WAL')
+  db.run('PRAGMA foreign_keys = ON')
+  db.run('PRAGMA busy_timeout = 5000')
+  migrate(db)
+  return db
+}
+
+export function migrate(db: Database) {
+  let { user_version: version } = db.query<{ user_version: number }, []>('PRAGMA user_version').get()!
+  for (let index = version; index < migrations.length; index++) {
+    db.transaction(() => {
+      db.run(migrations[index]!)
+      db.run(`PRAGMA user_version = ${index + 1}`)
+    })()
+  }
+}
+
+export const db = openDatabase(Bun.env.NODE_ENV === 'test' ? ':memory:' : env.databasePath)

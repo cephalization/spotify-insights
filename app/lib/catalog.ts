@@ -1,3 +1,4 @@
+import { bumpDataVersion } from './cache.ts'
 import { db } from './db.ts'
 import { pickImage } from './spotify/client.ts'
 import type { SpotifyPlaylist, SpotifyTrack } from './spotify/types.ts'
@@ -27,6 +28,7 @@ export function upsertTrack(track: SpotifyTrack) {
     image: pickImage(track.album?.images, 64),
     now: Date.now(),
   })
+  bumpDataVersion()
 }
 
 export function getTrackIsrc(uri: string): string | null {
@@ -46,6 +48,7 @@ export function upsertPlaylistContext(playlist: SpotifyPlaylist) {
     playlist.owner.display_name ?? playlist.owner.id,
     Date.now(),
   )
+  bumpDataVersion()
 }
 
 /** Remember that a context couldn't be resolved (e.g. a deleted or private playlist) so we stop retrying. */
@@ -54,4 +57,14 @@ export function markContextUnavailable(uri: string, type: string) {
     `INSERT INTO contexts (uri, type, fetched_at) VALUES (?, ?, ?)
      ON CONFLICT (uri) DO UPDATE SET fetched_at = excluded.fetched_at`,
   ).run(uri, type, Date.now())
+  bumpDataVersion()
+}
+
+export function upsertArtist(artist: { uri: string; name: string; images?: { url: string; width: number | null }[]; genres?: string[] }) {
+  db.query(
+    `INSERT INTO artists (uri, name, image_url, genres, fetched_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (uri) DO UPDATE SET name = excluded.name, image_url = excluded.image_url,
+       genres = excluded.genres, fetched_at = excluded.fetched_at`,
+  ).run(artist.uri, artist.name, pickImage(artist.images, 160), JSON.stringify(artist.genres ?? []), Date.now())
+  bumpDataVersion()
 }

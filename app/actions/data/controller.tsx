@@ -2,7 +2,7 @@ import { formData } from 'remix/middleware/form-data'
 import { redirect } from 'remix/response/redirect'
 import { createController } from 'remix/router'
 
-import { importHistory } from '../../lib/history/import.ts'
+import { importHistoryInBackground } from '../../lib/history/import.ts'
 import { getCoverage, listImports } from '../../lib/plays.ts'
 import { syncUser } from '../../lib/sync.ts'
 import { env } from '../../env.ts'
@@ -44,7 +44,7 @@ export default createController(routes.data, {
         let inserted = 0
         try {
           for (let file of files) {
-            let result = importHistory(user.id, file.name, await file.bytes())
+            let result = await importHistoryInBackground(user.id, file.name, await file.bytes())
             read += result.read
             inserted += result.inserted
           }

@@ -113,6 +113,16 @@ const migrations = [
     PRIMARY KEY (job_id, position)
   );
   `,
+  /* sql */ `
+  CREATE TABLE artists (
+    uri TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    image_url TEXT,
+    genres TEXT,                       -- JSON array
+    fetched_at INTEGER NOT NULL
+  );
+  CREATE INDEX tracks_artist ON tracks (artist_uri);
+  `,
 ]
 
 export type DB = Database

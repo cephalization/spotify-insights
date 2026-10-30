@@ -1,3 +1,4 @@
+import { bumpDataVersion } from './cache.ts'
 import { db } from './db.ts'
 
 export interface NewPlay {
@@ -60,6 +61,7 @@ export function insertPlays(userId: string, source: 'history' | 'sync', plays: N
         platform: play.platform ?? null,
       }).changes
     }
+    if (inserted > 0) bumpDataVersion()
     return inserted
   })()
 }

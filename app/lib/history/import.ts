@@ -26,3 +26,24 @@ export function importHistory(userId: string, name: string, bytes: Uint8Array): 
   }
   return result
 }
+
+/**
+ * Imports on a Bun Worker. Tests use an in-memory database that a worker can't share, so they import
+ * inline.
+ */
+export async function importHistoryInBackground(userId: string, name: string, bytes: Uint8Array): Promise<ImportResult> {
+  if (Bun.env.NODE_ENV === 'test') return importHistory(userId, name, bytes)
+
+  let worker = new Worker(new URL('./import-worker.ts', import.meta.url))
+  try {
+    let response = await new Promise<import('./import-worker.ts').ImportResponse>((resolve, reject) => {
+      worker.onmessage = (event) => resolve(event.data)
+      worker.onerror = (event) => reject(new Error(event.message))
+      worker.postMessage({ userId, name, bytes }, [bytes.buffer as ArrayBuffer])
+    })
+    if (!response.ok) throw new Error(response.error)
+    return response.result
+  } finally {
+    worker.terminate()
+  }
+}

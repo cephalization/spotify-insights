@@ -1,3 +1,4 @@
+import { memo } from './cache.ts'
 import { db } from './db.ts'
 import { bucketKeys, type Bucket, type DateRange } from './range.ts'
 
@@ -55,7 +56,12 @@ function params(userId: string, range: DateRange): RangeParams {
 
 const WHERE = `p.user_id = $user AND p.played_at >= $from AND p.played_at < $to`
 
-export function getTotals(userId: string, range: DateRange): Totals {
+/** Memoizes a query function on its arguments until the underlying data changes (see cache.ts). */
+function cached<A extends unknown[], R>(name: string, query: (...args: A) => R) {
+  return (...args: A): R => memo(`${name}:${JSON.stringify(args)}`, () => query(...args))
+}
+
+function getTotalsQuery(userId: string, range: DateRange): Totals {
   return db
     .query<Totals, RangeParams>(
       `SELECT
@@ -71,7 +77,7 @@ export function getTotals(userId: string, range: DateRange): Totals {
     .get(params(userId, range))!
 }
 
-export function getTopTracks(userId: string, range: DateRange, sort: SortBy = 'plays', limit = 50): TopItem[] {
+function getTopTracksQuery(userId: string, range: DateRange, sort: SortBy = 'plays', limit = 50): TopItem[] {
   return db
     .query<TopItem, RangeParams & { limit: number }>(
       `SELECT coalesce(p.track_uri, p.track_name || '|' || p.artist_name) AS key,
@@ -89,17 +95,19 @@ export function getTopTracks(userId: string, range: DateRange, sort: SortBy = 'p
     .all({ ...params(userId, range), limit })
 }
 
-export function getTopArtists(userId: string, range: DateRange, sort: SortBy = 'plays', limit = 50): TopItem[] {
+function getTopArtistsQuery(userId: string, range: DateRange, sort: SortBy = 'plays', limit = 50): TopItem[] {
   return db
     .query<TopItem, RangeParams & { limit: number }>(
       `SELECT p.artist_name AS key,
               p.artist_name AS name,
               count(DISTINCT coalesce(p.track_uri, p.track_name)) || ' tracks' AS subtitle,
-              max(t.image_url) AS imageUrl,
+              coalesce(max(a.image_url), max(t.image_url)) AS imageUrl,
               max(t.artist_uri) AS uri,
               count(*) FILTER (WHERE p.ms_played >= ${MIN_STREAM_MS}) AS plays,
               sum(p.ms_played) AS ms
-       FROM plays p LEFT JOIN tracks t ON t.uri = p.track_uri
+       FROM plays p
+         LEFT JOIN tracks t ON t.uri = p.track_uri
+         LEFT JOIN artists a ON a.uri = t.artist_uri AND a.name = p.artist_name
        WHERE ${WHERE}
        GROUP BY p.artist_name HAVING plays > 0
        ORDER BY ${orderSql[sort]} LIMIT $limit`,
@@ -107,7 +115,7 @@ export function getTopArtists(userId: string, range: DateRange, sort: SortBy = '
     .all({ ...params(userId, range), limit })
 }
 
-export function getTopAlbums(userId: string, range: DateRange, sort: SortBy = 'plays', limit = 50): TopItem[] {
+function getTopAlbumsQuery(userId: string, range: DateRange, sort: SortBy = 'plays', limit = 50): TopItem[] {
   return db
     .query<TopItem, RangeParams & { limit: number }>(
       `SELECT p.album_name || '|' || p.artist_name AS key,
@@ -129,7 +137,7 @@ export function getTopAlbums(userId: string, range: DateRange, sort: SortBy = 'p
  * Playlist attribution only exists for plays captured by the recently-played sync: the privacy
  * export doesn't record what you were listening *from*.
  */
-export function getTopPlaylists(userId: string, range: DateRange, sort: SortBy = 'plays', limit = 50): TopItem[] {
+function getTopPlaylistsQuery(userId: string, range: DateRange, sort: SortBy = 'plays', limit = 50): TopItem[] {
   return db
     .query<TopItem, RangeParams & { limit: number }>(
       `SELECT p.context_uri AS key,
@@ -147,7 +155,7 @@ export function getTopPlaylists(userId: string, range: DateRange, sort: SortBy =
     .all({ ...params(userId, range), limit })
 }
 
-export function getTimeline(userId: string, range: DateRange): TimelinePoint[] {
+function getTimelineQuery(userId: string, range: DateRange): TimelinePoint[] {
   let rows = db
     .query<TimelinePoint, RangeParams>(
       `SELECT ${bucketSql[range.bucket]} AS key,
@@ -163,7 +171,7 @@ export function getTimeline(userId: string, range: DateRange): TimelinePoint[] {
 }
 
 /** 7 × 24 grid of listening time, Monday first. */
-export function getHeatmap(userId: string, range: DateRange): number[][] {
+function getHeatmapQuery(userId: string, range: DateRange): number[][] {
   let grid = Array.from({ length: 7 }, () => Array<number>(24).fill(0))
   let rows = db
     .query<{ weekday: number; hour: number; ms: number }, RangeParams>(
@@ -176,7 +184,7 @@ export function getHeatmap(userId: string, range: DateRange): number[][] {
   return grid
 }
 
-export function getPlaylistAttributionCoverage(userId: string, range: DateRange) {
+function getPlaylistAttributionCoverageQuery(userId: string, range: DateRange) {
   return db
     .query<{ synced: number; total: number }, RangeParams>(
       `SELECT count(*) FILTER (WHERE source = 'sync') AS synced, count(*) AS total
@@ -184,3 +192,12 @@ export function getPlaylistAttributionCoverage(userId: string, range: DateRange)
     )
     .get(params(userId, range))!
 }
+
+export const getTotals = cached('getTotals', getTotalsQuery)
+export const getTopTracks = cached('getTopTracks', getTopTracksQuery)
+export const getTopArtists = cached('getTopArtists', getTopArtistsQuery)
+export const getTopAlbums = cached('getTopAlbums', getTopAlbumsQuery)
+export const getTopPlaylists = cached('getTopPlaylists', getTopPlaylistsQuery)
+export const getTimeline = cached('getTimeline', getTimelineQuery)
+export const getHeatmap = cached('getHeatmap', getHeatmapQuery)
+export const getPlaylistAttributionCoverage = cached('getPlaylistAttributionCoverage', getPlaylistAttributionCoverageQuery)

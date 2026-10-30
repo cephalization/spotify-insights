@@ -22,3 +22,9 @@ bun run typecheck
 - Local calendar fields (`local_day`, `local_hour`, `local_weekday`) are computed with Temporal at insert time. Don't use SQLite's `localtime`.
 - Spotify calls go through `createSpotifyClient()`, which handles refresh, 429s and `QUOTA_EXCEEDED`. Dev Mode has no batch endpoints, so keep per-run request budgets small.
 - Tailwind scans files that aren't gitignored, so keep `.gitignore` entries anchored (`/data/`, not `data/`).
+- Any write that changes what a page shows must call `bumpDataVersion()` (app/lib/cache.ts); query
+  functions are memoized with `memo()`/`cached()` against that version plus `PRAGMA data_version`.
+- Background work (sync, enrichment, transfers) must never throw out of its entry point: record the
+  error on the job/status and return. Transfers are resumable, so persist progress per item.
+- Demo auth is enabled only in-process by `scripts/demo.ts` (a global, not an env var).
+- Regenerate README screenshots with `bun run demo` + headless Chrome into `docs/screenshots/`.

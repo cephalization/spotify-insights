@@ -2,6 +2,7 @@ import { redirect } from 'remix/response/redirect'
 import { createController } from 'remix/router'
 
 import { assets } from '../assets.ts'
+import { env } from '../env.ts'
 import { routes } from '../routes.ts'
 import { LandingPage } from './landing-page.tsx'
 
@@ -16,6 +17,12 @@ export default createController(routes, {
         <LandingPage
           returnTo={context.url.searchParams.get('returnTo')}
           error={context.url.searchParams.get('error')}
+          setup={{
+            spotify: Boolean(env.spotify),
+            appleMusic: Boolean(env.appleMusic),
+            tidal: Boolean(env.tidal),
+            youtube: Boolean(env.google),
+          }}
         />,
       )
     },

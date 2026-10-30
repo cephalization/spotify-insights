@@ -28,8 +28,30 @@ const syncJob = Bun.cron(env.syncCron, async () => {
   }
 })
 
-console.log(`Spotify Insights on ${env.appOrigin} (listening on ${server.url})`)
-console.log(`Recently-played sync scheduled: ${syncJob.cron}`)
+printBanner()
+
+function printBanner() {
+  let { plays, users } = db
+    .query<{ plays: number; users: number }, []>('SELECT (SELECT count(*) FROM plays) AS plays, (SELECT count(*) FROM users) AS users')
+    .get()!
+  let mark = (on: unknown) => (on ? '\x1b[32m✓\x1b[0m' : '\x1b[2m·\x1b[0m')
+  let dim = (text: string) => `\x1b[2m${text}\x1b[0m`
+  console.log(
+    [
+      '',
+      `  \x1b[1m♫ Spotify Insights\x1b[0m  ${env.appOrigin}${env.demoUser ? dim('  (demo mode)') : ''}`,
+      '',
+      `  ${mark(env.spotify)} Spotify app ${env.spotify ? '' : dim('— not configured, run `bun run setup`')}`,
+      `  ${mark(env.appleMusic)} Apple Music ${dim('transfers')}`,
+      `  ${mark(env.tidal)} TIDAL ${dim('transfers')}`,
+      `  ${mark(env.google)} YouTube Music ${dim('transfers')}`,
+      '',
+      `  ${dim(`${plays.toLocaleString()} plays · ${users} user${users === 1 ? '' : 's'} · ${env.databasePath}`)}`,
+      `  ${dim(`sync: ${syncJob.cron}${env.sessionSecretSource === 'file' ? ' · session secret auto-generated' : ''}`)}`,
+      '',
+    ].join('\n'),
+  )
+}
 
 let shuttingDown = false
 async function shutdown() {

@@ -2,6 +2,7 @@ import { completeAuth, finishExternalAuth, startExternalAuth } from 'remix/auth'
 import { redirect } from 'remix/response/redirect'
 import { createController } from 'remix/router'
 
+import { env } from '../../env.ts'
 import { pickImage } from '../../lib/spotify/client.ts'
 import { spotifyProvider } from '../../lib/spotify/provider.ts'
 import { syncUser } from '../../lib/sync.ts'
@@ -11,6 +12,9 @@ import { routes } from '../../routes.ts'
 export default createController(routes.auth, {
   actions: {
     login(context) {
+      if (!env.spotify) {
+        return redirect(`${routes.home.href()}?error=${encodeURIComponent('Add your Spotify app credentials first (see the checklist below).')}`)
+      }
       return startExternalAuth(spotifyProvider, context, {
         returnTo: context.url.searchParams.get('returnTo'),
       })

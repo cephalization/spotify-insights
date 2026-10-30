@@ -1,8 +1,9 @@
-import type { Handle } from 'remix/component'
+import type { Handle, RemixNode } from 'remix/component'
 
-import { spotifyRedirectUri } from '../lib/spotify/provider.ts'
+import { spotifyRedirectUri } from '../env.ts'
 import { routes } from '../routes.ts'
 import { Logo, Notice } from '../ui/layout.tsx'
+import { CopyButton } from '../ui/public/copy-button.tsx'
 import { Document } from './document.tsx'
 
 const FEATURES = [
@@ -16,13 +17,108 @@ const FEATURES = [
   },
   {
     title: 'Take it with you',
-    body: 'Export playlists, liked songs, or your top tracks as CSV, JSON or XSPF, or copy them to TIDAL or YouTube Music, matched by ISRC.',
+    body: 'Export playlists, liked songs, or your top tracks as CSV, JSON or XSPF, or copy them to Apple Music, TIDAL or YouTube Music, matched by ISRC.',
   },
 ]
 
-export function LandingPage(handle: Handle<{ returnTo: string | null; error: string | null }>) {
+export interface SetupStatus {
+  spotify: boolean
+  appleMusic: boolean
+  tidal: boolean
+  youtube: boolean
+}
+
+function Check(handle: Handle<{ done: boolean; optional?: boolean; title: string; children?: RemixNode }>) {
+  return () => (
+    <li class="flex gap-4">
+      <span
+        class={`mt-0.5 grid size-6 shrink-0 place-items-center rounded-full text-xs font-bold ${
+          handle.props.done ? 'bg-brand-500 text-ink-950' : handle.props.optional ? 'border border-white/15 text-ink-500' : 'border-2 border-amber-300/70 text-amber-200'
+        }`}
+      >
+        {handle.props.done ? '✓' : handle.props.optional ? '·' : '!'}
+      </span>
+      <div class="min-w-0 flex-1">
+        <p class="font-semibold text-ink-50">
+          {handle.props.title}
+          {handle.props.optional ? <span class="ml-2 text-xs font-normal text-ink-500">optional</span> : null}
+        </p>
+        <div class="mt-1 space-y-2 text-sm text-ink-400">{handle.props.children}</div>
+      </div>
+    </li>
+  )
+}
+
+const code = 'rounded bg-ink-800 px-1.5 py-0.5 font-mono text-[0.8em] text-ink-200'
+
+function SetupChecklist(handle: Handle<{ setup: SetupStatus }>) {
   return () => {
-    let { returnTo, error } = handle.props
+    let { setup } = handle.props
+    let body = (
+      <ol class="mt-5 space-y-6">
+        <Check done={setup.spotify} title="Create a Spotify app">
+          <p>
+            Go to{' '}
+            <a class="text-brand-300 underline" href="https://developer.spotify.com/dashboard" target="_blank" rel="noreferrer">
+              developer.spotify.com/dashboard
+            </a>
+            , create an app, and select <strong class="text-ink-200">Web API</strong>. Development Mode needs Spotify Premium on the
+            owner's account and allows up to 5 users.
+          </p>
+          <p class="flex flex-wrap items-center gap-2">
+            Redirect URI: <code class={code}>{spotifyRedirectUri}</code> <CopyButton text={spotifyRedirectUri} />
+          </p>
+          <p class="text-xs text-ink-500">Spotify only accepts loopback IPs like 127.0.0.1 here, not "localhost".</p>
+          {setup.spotify ? null : (
+            <p>
+              Then run <code class={code}>bun run setup</code> and restart the server.
+            </p>
+          )}
+        </Check>
+        <Check done={false} optional title="Request your full history">
+          <p>
+            On{' '}
+            <a class="text-brand-300 underline" href="https://www.spotify.com/account/privacy/" target="_blank" rel="noreferrer">
+              spotify.com/account/privacy
+            </a>
+            , tick <strong class="text-ink-200">Extended streaming history</strong> and confirm the email. Spotify says it can take
+            up to 30 days. Until then, sync collects plays from today onward.
+          </p>
+        </Check>
+        <Check done={setup.appleMusic} optional title="Apple Music transfers">
+          <p>
+            Set <code class={code}>APPLE_MUSIC_TEAM_ID</code>, <code class={code}>APPLE_MUSIC_KEY_ID</code> and{' '}
+            <code class={code}>APPLE_MUSIC_PRIVATE_KEY_PATH</code>, or run <code class={code}>bun run setup</code>.
+          </p>
+        </Check>
+        <Check done={setup.tidal || setup.youtube} optional title="TIDAL / YouTube Music transfers">
+          <p>
+            {setup.tidal ? 'TIDAL ✓' : 'TIDAL: TIDAL_CLIENT_ID / _SECRET'} ·{' '}
+            {setup.youtube ? 'YouTube ✓' : 'YouTube: GOOGLE_CLIENT_ID / _SECRET'}
+          </p>
+        </Check>
+      </ol>
+    )
+
+    return setup.spotify ? (
+      <details class="card p-6 text-sm">
+        <summary class="cursor-pointer font-semibold">Setup checklist</summary>
+        {body}
+      </details>
+    ) : (
+      <section id="setup" class="card border-amber-300/20 p-6 animate-rise">
+        <p class="eyebrow text-amber-200">First run</p>
+        <h2 class="mt-1 text-xl font-bold">Connect your own Spotify app</h2>
+        <p class="mt-1 text-sm text-ink-400">Spotify only lets each developer app access its own users, so this app runs on credentials you create. It takes about two minutes.</p>
+        {body}
+      </section>
+    )
+  }
+}
+
+export function LandingPage(handle: Handle<{ returnTo: string | null; error: string | null; setup: SetupStatus }>) {
+  return () => {
+    let { returnTo, error, setup } = handle.props
     let loginHref = routes.auth.login.href() + (returnTo ? `?returnTo=${encodeURIComponent(returnTo)}` : '')
 
     return (
@@ -47,7 +143,11 @@ export function LandingPage(handle: Handle<{ returnTo: string | null; error: str
                 </div>
               ) : null}
               <div class="mt-8 flex flex-wrap items-center gap-4">
-                <a href={loginHref} class="btn-primary px-6 py-3 text-base">
+                <a
+                  href={setup.spotify ? loginHref : '#setup'}
+                  class={`btn-primary px-6 py-3 text-base ${setup.spotify ? '' : 'pointer-events-none opacity-40'}`}
+                  aria-disabled={setup.spotify ? undefined : 'true'}
+                >
                   <svg viewBox="0 0 24 24" class="size-5" fill="currentColor" aria-hidden="true">
                     <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm4.6 14.4a.62.62 0 0 1-.86.2c-2.35-1.43-5.3-1.76-8.79-.96a.62.62 0 1 1-.28-1.21c3.81-.87 7.08-.5 9.72 1.11.3.18.39.57.2.86Zm1.22-2.72a.78.78 0 0 1-1.07.26c-2.69-1.65-6.79-2.13-9.97-1.17a.78.78 0 1 1-.45-1.49c3.63-1.1 8.15-.57 11.23 1.33.37.22.48.7.26 1.07Zm.1-2.83C14.7 8.94 9.37 8.76 6.3 9.7a.94.94 0 1 1-.55-1.8c3.53-1.07 9.4-.86 13.1 1.33a.94.94 0 0 1-.96 1.62Z" />
                   </svg>
@@ -56,6 +156,8 @@ export function LandingPage(handle: Handle<{ returnTo: string | null; error: str
                 <span class="text-sm text-ink-500">Read-only access. Nothing is posted to your account.</span>
               </div>
             </section>
+
+            {setup.spotify ? null : <SetupChecklist setup={setup} />}
 
             <section class="grid gap-4 sm:grid-cols-3">
               {FEATURES.map((feature, index) => (
@@ -66,26 +168,7 @@ export function LandingPage(handle: Handle<{ returnTo: string | null; error: str
               ))}
             </section>
 
-            <details class="card p-6 text-sm text-ink-400">
-              <summary class="cursor-pointer font-semibold text-ink-50">Setting up your own Spotify app</summary>
-              <ol class="mt-4 list-decimal space-y-2 pl-5">
-                <li>
-                  Create an app at{' '}
-                  <a class="text-brand-300 underline" href="https://developer.spotify.com/dashboard" target="_blank" rel="noreferrer">
-                    developer.spotify.com/dashboard
-                  </a>{' '}
-                  and choose the Web API. Development Mode apps need the owner to have Spotify Premium and allow up to 5 users.
-                </li>
-                <li>
-                  Add this redirect URI: <code class="rounded bg-ink-800 px-1.5 py-0.5 text-ink-200">{spotifyRedirectUri}</code>.
-                  Spotify only accepts loopback IPs like 127.0.0.1 here, not <code>localhost</code>.
-                </li>
-                <li>
-                  Run <code class="rounded bg-ink-800 px-1.5 py-0.5 text-ink-200">bun run setup</code> to save the client ID and
-                  secret to <code>.env</code>.
-                </li>
-              </ol>
-            </details>
+            {setup.spotify ? <SetupChecklist setup={setup} /> : null}
           </main>
         </div>
       </Document>

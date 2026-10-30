@@ -1,32 +1,49 @@
-// Bun loads .env automatically, so this module only validates and types what's there.
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+
+// Bun loads .env automatically, so this module only validates and types what's there. Nothing here is
+// fatal: a fresh checkout boots straight into a setup checklist instead of crashing.
 
 function optional(name: string): string | undefined {
   let value = Bun.env[name]?.trim()
   return value ? value : undefined
 }
 
-function required(name: string): string {
-  let value = optional(name)
-  if (value === undefined) {
-    if (Bun.env.NODE_ENV === 'test') return `test-${name.toLowerCase()}`
-    throw new Error(`Missing ${name}. Run \`bun run setup\` or copy .env.example to .env.`)
+const nodeEnv = Bun.env.NODE_ENV ?? 'development'
+const databasePath = optional('DATABASE_PATH') ?? 'data/insights.sqlite'
+
+/**
+ * SESSION_SECRET signs cookies and encrypts tokens at rest. If it isn't set, generate one once and keep
+ * it next to the database, so first boot needs no configuration and restarts don't sign you out.
+ */
+function sessionSecret(): { value: string; source: 'env' | 'file' | 'test' } {
+  let fromEnv = optional('SESSION_SECRET')
+  if (fromEnv) return { value: fromEnv, source: 'env' }
+  if (nodeEnv === 'test') return { value: 'test-session-secret', source: 'test' }
+
+  let file = `${dirname(databasePath)}/.session-secret`
+  if (!existsSync(file)) {
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, crypto.getRandomValues(new Uint8Array(32)).toBase64())
+    chmodSync(file, 0o600)
   }
-  return value
+  return { value: readFileSync(file, 'utf8').trim(), source: 'file' }
 }
 
+const secret = sessionSecret()
+
 export const env = {
-  nodeEnv: Bun.env.NODE_ENV ?? 'development',
+  nodeEnv,
   port: Number(optional('PORT') ?? 44100),
   appOrigin: optional('APP_ORIGIN') ?? 'http://127.0.0.1:44100',
-  sessionSecret: required('SESSION_SECRET'),
-  databasePath: optional('DATABASE_PATH') ?? 'data/insights.sqlite',
+  sessionSecret: secret.value,
+  sessionSecretSource: secret.source,
+  databasePath,
   syncCron: optional('SYNC_CRON') ?? '*/30 * * * *',
   /** Set by `bun run demo`: every request is authenticated as this seeded user. Never set in real use. */
   demoUser: optional('DEMO_USER'),
-  spotify: {
-    clientId: required('SPOTIFY_CLIENT_ID'),
-    clientSecret: required('SPOTIFY_CLIENT_SECRET'),
-  },
+  spotify:
+    credentials('SPOTIFY') ?? (nodeEnv === 'test' ? { clientId: 'test-client', clientSecret: 'test-secret' } : undefined),
   tidal: credentials('TIDAL'),
   google: credentials('GOOGLE'),
   appleMusic: appleMusic(),
@@ -47,3 +64,6 @@ function credentials(prefix: string) {
 }
 
 export const isProduction = env.nodeEnv === 'production'
+
+/** Spotify's redirect URI for this deployment, shown in setup instructions. */
+export const spotifyRedirectUri = new URL('/auth/spotify/callback', env.appOrigin).toString()

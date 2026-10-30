@@ -1,6 +1,6 @@
 import { createOAuthProvider } from 'remix/auth'
 
-import { env } from '../../env.ts'
+import { env, spotifyRedirectUri } from '../../env.ts'
 import { createCodeChallenge, getCallbackCode, requestTokens } from '../oauth.ts'
 import type { SpotifyUser } from './types.ts'
 
@@ -15,12 +15,15 @@ export const SPOTIFY_SCOPES = [
   'playlist-read-collaborative',
 ]
 
-export const spotifyRedirectUri = new URL('/auth/spotify/callback', env.appOrigin).toString()
+export { spotifyRedirectUri }
+
+// Empty until configured; the login route refuses to start without credentials.
+const credentials = env.spotify ?? { clientId: '', clientSecret: '' }
 
 const tokenEndpoint = {
   tokenEndpoint: TOKEN_URL,
-  clientId: env.spotify.clientId,
-  clientSecret: env.spotify.clientSecret,
+  clientId: credentials.clientId,
+  clientSecret: credentials.clientSecret,
 }
 
 /**
@@ -32,7 +35,7 @@ export const spotifyProvider = createOAuthProvider<SpotifyUser, 'spotify'>('spot
   async createAuthorizationURL(transaction) {
     let url = new URL(AUTHORIZE_URL)
     url.search = new URLSearchParams({
-      client_id: env.spotify.clientId,
+      client_id: credentials.clientId,
       response_type: 'code',
       redirect_uri: spotifyRedirectUri,
       scope: SPOTIFY_SCOPES.join(' '),

@@ -24,6 +24,23 @@ interface TokenResponse {
   error_description?: string
 }
 
+/** A token-endpoint failure. `code` is the OAuth error (e.g. `invalid_grant`) when the server sent one. */
+export class OAuthTokenError extends Error {
+  override name = 'OAuthTokenError'
+  constructor(
+    public status: number,
+    public code: string | undefined,
+    message: string,
+  ) {
+    super(message)
+  }
+
+  /** The grant itself is dead (revoked, expired, already rotated): reconnecting is the only fix. */
+  get isRevoked() {
+    return this.code === 'invalid_grant'
+  }
+}
+
 export async function requestTokens(
   options: TokenEndpointOptions,
   params: Record<string, string>,
@@ -40,7 +57,9 @@ export async function requestTokens(
 
   let body = (await response.json().catch(() => ({}))) as TokenResponse
   if (!response.ok || !body.access_token) {
-    throw new Error(
+    throw new OAuthTokenError(
+      response.status,
+      body.error,
       `Token request failed (${response.status}): ${body.error_description ?? body.error ?? 'unknown error'}`,
     )
   }

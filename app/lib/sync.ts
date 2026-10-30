@@ -73,11 +73,12 @@ async function runSync(userId: string, client: SpotifyClient): Promise<SyncResul
       result.enrichedTracks = enriched.tracks.done
     }
   } catch (error) {
-    if (error instanceof SpotifyAuthError || error instanceof SpotifyQuotaError || error instanceof SpotifyApiError) {
-      result.error = error.message
-    } else {
-      throw error
+    // Never let a sync throw: it runs from Bun.cron, where an uncaught error ends the process. Expected
+    // API failures get a clean message; anything else (offline, DNS, sleep/wake) is logged too.
+    if (!(error instanceof SpotifyAuthError || error instanceof SpotifyQuotaError || error instanceof SpotifyApiError)) {
+      console.error(`[sync] ${userId} failed`, error)
     }
+    result.error = (error as Error).message ?? String(error)
   }
   return result
 }
@@ -110,6 +111,9 @@ async function resolveContexts(userId: string, client: SpotifyClient) {
 
 export async function syncAllUsers() {
   let results: SyncResult[] = []
-  for (let user of listUsersWithTokens()) results.push(await syncUser(user.id))
+  for (let user of listUsersWithTokens()) {
+    // One user's failure must not skip the rest.
+    results.push(await syncUser(user.id).catch((error) => ({ userId: user.id, newPlays: 0, enrichedTracks: 0, resolvedContexts: 0, error: String(error) })))
+  }
   return results
 }

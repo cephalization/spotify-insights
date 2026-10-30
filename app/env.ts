@@ -40,8 +40,11 @@ export const env = {
   sessionSecretSource: secret.source,
   databasePath,
   syncCron: optional('SYNC_CRON') ?? '*/30 * * * *',
-  /** Set by `bun run demo`: every request is authenticated as this seeded user. Never set in real use. */
-  demoUser: optional('DEMO_USER'),
+  /**
+   * Only `bun run demo` sets this, as an in-process global before the app loads: every request is
+   * authenticated as the seeded user. It deliberately can't be enabled through .env or the environment.
+   */
+  demoUser: (globalThis as { __insightsDemoUser?: string }).__insightsDemoUser,
   spotify:
     credentials('SPOTIFY') ?? (nodeEnv === 'test' ? { clientId: 'test-client', clientSecret: 'test-secret' } : undefined),
   tidal: credentials('TIDAL'),

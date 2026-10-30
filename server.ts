@@ -1,7 +1,10 @@
 import { env } from './app/env.ts'
 import { db } from './app/lib/db.ts'
 import { syncAllUsers } from './app/lib/sync.ts'
+import { recoverInterruptedJobs } from './app/lib/transfer/jobs.ts'
 import { router } from './app/router.ts'
+
+recoverInterruptedJobs()
 
 const server = Bun.serve({
   hostname: '127.0.0.1',
@@ -22,11 +25,18 @@ const server = Bun.serve({
 
 // In-process scheduler (Bun 1.3+): poll recently-played so no listening falls outside the 50-play window.
 const syncJob = Bun.cron(env.syncCron, async () => {
-  for (let result of await syncAllUsers()) {
-    let summary = result.error ? `error: ${result.error}` : `+${result.newPlays} plays`
-    console.log(`[sync] ${result.userId}: ${summary}`)
+  try {
+    for (let result of await syncAllUsers()) {
+      let summary = result.error ? `error: ${result.error}` : `+${result.newPlays} plays`
+      console.log(`[sync] ${result.userId}: ${summary}`)
+    }
+  } catch (error) {
+    console.error('[sync] run failed', error)
   }
 })
+
+// Background work (enrichment, transfers) is fire-and-forget; log stray failures instead of exiting.
+process.on('unhandledRejection', (error) => console.error('[unhandled rejection]', error))
 
 printBanner()
 

@@ -84,4 +84,27 @@ describe('stats', () => {
     let range = resolveRange(new URLSearchParams('range=4w'), { first: null, last: null }, today)
     expect(getTopPlaylists(USER, range)).toMatchObject([{ key: 'spotify:playlist:x', plays: 1, name: 'Unavailable playlist' }])
   })
+
+  test('the basic and extended exports describe the same plays only once', () => {
+    let extended = play('2026-10-20', 'a', 'Artist 1', { playedAt: at('2026-10-20', '12:00') + 37_000 })
+    let basic = { ...play('2026-10-20', 'a', 'Artist 1'), trackUri: null } // minute-rounded, no URI
+    expect(insertPlays(USER, 'history', [extended])).toBe(1)
+    expect(insertPlays(USER, 'history', [basic])).toBe(0)
+  })
+
+  test('a single synced play absorbs only one of two close history plays', () => {
+    insertPlays(USER, 'sync', [play('2026-10-20', 'a', 'Artist 1')])
+    let inserted = insertPlays(USER, 'history', [
+      play('2026-10-20', 'a', 'Artist 1', { playedAt: at('2026-10-20') - 50_000 }),
+      play('2026-10-20', 'a', 'Artist 1', { playedAt: at('2026-10-20') + 45_000 }),
+    ])
+    expect(inserted).toBe(1)
+    // Re-importing the same export is still idempotent.
+    expect(
+      insertPlays(USER, 'history', [
+        play('2026-10-20', 'a', 'Artist 1', { playedAt: at('2026-10-20') - 50_000 }),
+        play('2026-10-20', 'a', 'Artist 1', { playedAt: at('2026-10-20') + 45_000 }),
+      ]),
+    ).toBe(0)
+  })
 })

@@ -2,11 +2,20 @@ import { db } from '../db.ts'
 import { createSpotifyClient } from '../spotify/client.ts'
 import { getConnectionToken } from './connections.ts'
 import { getDestination } from './destinations.ts'
-import { describeSource, ensureIsrc, encodeSource, loadSourceTracks, type TransferSource } from './sources.ts'
+import {
+  decodeSource,
+  describeSource,
+  encodeSource,
+  ensureIsrc,
+  loadSourceTracks,
+  type PortableTrack,
+  type TransferSource,
+} from './sources.ts'
 import { DestinationError } from './types.ts'
 
 // Transfers run in-process in the background: load the source tracks, match each on the destination
-// (persisting every result so the job page can show progress), then create the playlist in one go.
+// (persisting every result so the job page can show progress and a failed job can resume), then create
+// the playlist and add tracks in batches, recording what was added.
 
 export type JobStatus = 'queued' | 'loading' | 'matching' | 'writing' | 'done' | 'failed'
 
@@ -59,7 +68,9 @@ export function getJobItems(jobId: number): TransferItem[] {
     .all(jobId)
 }
 
-function updateJob(id: number, fields: Partial<Record<'status' | 'total' | 'processed' | 'matched' | 'playlist_url' | 'error', unknown>>) {
+type JobField = 'status' | 'total' | 'processed' | 'matched' | 'playlist_url' | 'playlist_id' | 'error'
+
+function updateJob(id: number, fields: Partial<Record<JobField, string | number | null>>) {
   let keys = Object.keys(fields)
   db.query(`UPDATE transfer_jobs SET ${keys.map((key) => `${key} = ?`).join(', ')}, updated_at = ? WHERE id = ?`).run(
     ...(Object.values(fields) as (string | number | null)[]),
@@ -68,21 +79,74 @@ function updateJob(id: number, fields: Partial<Record<'status' | 'total' | 'proc
   )
 }
 
+const ACTIVE = `status IN ('queued', 'loading', 'matching', 'writing')`
+const running = new Set<number>()
+
+/** Starts a transfer, or returns the job already running for the same source and destination. */
 export function startTransfer(userId: string, source: TransferSource, destinationId: string): number {
+  let encoded = encodeSource(source)
+  let existing = db
+    .query<{ id: number }, [string, string, string]>(
+      `SELECT id FROM transfer_jobs WHERE user_id = ? AND source = ? AND destination = ? AND ${ACTIVE} ORDER BY id DESC LIMIT 1`,
+    )
+    .get(userId, encoded, destinationId)
+  if (existing) return existing.id
+
   let job = db
     .query<{ id: number }, [string, string, string, string]>(
       `INSERT INTO transfer_jobs (user_id, source, source_name, destination, status)
        VALUES (?, ?, ?, ?, 'queued') RETURNING id`,
     )
-    .get(userId, encodeSource(source), describeSource(source, userId), destinationId)!
-
-  // Fire and forget: failures are recorded on the job row.
-  void runTransfer(userId, job.id, source, destinationId).catch((error) => {
-    console.error(`Transfer ${job.id} crashed`, error)
-    updateJob(job.id, { status: 'failed', error: String(error?.message ?? error) })
-  })
+    .get(userId, encoded, describeSource(source, userId), destinationId)!
+  launch(userId, job.id, source, destinationId)
   return job.id
 }
+
+/**
+ * Continues a failed or interrupted job: already-matched tracks are kept, failed ones are retried, and
+ * tracks are added to the playlist created last time instead of a new one.
+ */
+export function resumeTransfer(userId: string, jobId: number): boolean {
+  let row = db
+    .query<{ source: string; destination: string; status: string }, [number, string]>(
+      'SELECT source, destination, status FROM transfer_jobs WHERE id = ? AND user_id = ?',
+    )
+    .get(jobId, userId)
+  let source = row && decodeSource(row.source)
+  if (!row || !source || row.status !== 'failed' || running.has(jobId)) return false
+  updateJob(jobId, { status: 'queued', error: null })
+  launch(userId, jobId, source, row.destination)
+  return true
+}
+
+/** Jobs run in memory, so anything "active" at boot was interrupted by a restart. */
+export function recoverInterruptedJobs() {
+  db.run(
+    `UPDATE transfer_jobs SET status = 'failed', error = 'Interrupted by a server restart. Resume to continue.'
+     WHERE ${ACTIVE}`,
+  )
+}
+
+function launch(userId: string, jobId: number, source: TransferSource, destinationId: string) {
+  running.add(jobId)
+  // Fire and forget: failures are recorded on the job row.
+  void runTransfer(userId, jobId, source, destinationId)
+    .catch((error) => {
+      console.error(`Transfer ${jobId} crashed`, error)
+      updateJob(jobId, { status: 'failed', error: String(error?.message ?? error) })
+    })
+    .finally(() => running.delete(jobId))
+}
+
+interface PendingItem {
+  position: number
+  trackName: string
+  artistName: string
+  isrc: string | null
+  trackJson: string | null
+}
+
+const BATCH = 50
 
 async function runTransfer(userId: string, jobId: number, source: TransferSource, destinationId: string) {
   let destination = getDestination(destinationId)
@@ -96,56 +160,116 @@ async function runTransfer(userId: string, jobId: number, source: TransferSource
 
   let session = await destination.openSession(connection.accessToken, connection.meta)
   let spotify = createSpotifyClient(userId)
+  let fail = (error: string) => updateJob(jobId, { status: 'failed', error })
 
-  updateJob(jobId, { status: 'loading' })
-  let tracks = await loadSourceTracks(userId, source, spotify)
-
-  let insertItem = db.query(
-    `INSERT INTO transfer_items (job_id, position, track_name, artist_name, isrc, status) VALUES (?, ?, ?, ?, ?, 'pending')`,
-  )
-  db.transaction(() => {
-    tracks.forEach((track, index) =>
-      insertItem.run(jobId, index, track.name, track.artists.join(', '), track.isrc),
+  // 1. Load the source once; a resumed job reuses its stored items.
+  let { count } = db.query<{ count: number }, [number]>('SELECT count(*) AS count FROM transfer_items WHERE job_id = ?').get(jobId)!
+  if (count === 0) {
+    updateJob(jobId, { status: 'loading' })
+    let tracks = await loadSourceTracks(userId, source, spotify)
+    let insertItem = db.query(
+      `INSERT INTO transfer_items (job_id, position, track_name, artist_name, isrc, status, track_json)
+       VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
     )
-  })()
-  updateJob(jobId, { status: 'matching', total: tracks.length })
+    db.transaction(() => {
+      tracks.forEach((track, index) =>
+        insertItem.run(jobId, index, track.name, track.artists.join(', '), track.isrc, JSON.stringify(track)),
+      )
+    })()
+    updateJob(jobId, { total: tracks.length })
+  }
 
+  // 2. Match everything not matched yet, persisting each result.
+  updateJob(jobId, { status: 'matching' })
+  let pending = db
+    .query<PendingItem, [number]>(
+      `SELECT position, track_name AS trackName, artist_name AS artistName, isrc, track_json AS trackJson
+       FROM transfer_items WHERE job_id = ? AND status IN ('pending', 'error') ORDER BY position`,
+    )
+    .all(jobId)
   let updateItem = db.query(
     `UPDATE transfer_items SET status = ?, match_method = ?, dest_id = ?, dest_title = ?, isrc = coalesce(?, isrc), error = ?
      WHERE job_id = ? AND position = ?`,
   )
-  let matchedIds: string[] = []
+  let refreshCounts = () =>
+    db.run(
+      `UPDATE transfer_jobs SET
+         processed = (SELECT count(*) FROM transfer_items WHERE job_id = ?1 AND status != 'pending'),
+         matched = (SELECT count(*) FROM transfer_items WHERE job_id = ?1 AND status = 'matched'),
+         updated_at = ?2
+       WHERE id = ?1`,
+      [jobId, Date.now()],
+    )
 
-  for (let [index, original] of tracks.entries()) {
-    let track = original
+  for (let item of pending) {
+    let track: PortableTrack = item.trackJson
+      ? JSON.parse(item.trackJson)
+      : { name: item.trackName, artists: item.artistName.split(', '), album: null, isrc: item.isrc, durationMs: null, spotifyUri: null }
+
+    // ISRC lookup is best effort: if Spotify is rate-limited, still try the destination's search.
     try {
-      track = await ensureIsrc(original, spotify)
+      track = await ensureIsrc(track, spotify)
+    } catch (error) {
+      console.warn(`[transfer ${jobId}] ISRC lookup failed: ${(error as Error).message}`)
+    }
+
+    try {
       let match = await session.match(track)
-      if (match) matchedIds.push(match.id)
-      updateItem.run(match ? 'matched' : 'not_found', match?.method ?? null, match?.id ?? null, match?.title ?? null, track.isrc, null, jobId, index)
+      updateItem.run(match ? 'matched' : 'not_found', match?.method ?? null, match?.id ?? null, match?.title ?? null, track.isrc, null, jobId, item.position)
     } catch (error) {
       if (error instanceof DestinationError && error.fatal) {
-        updateJob(jobId, { status: 'failed', error: error.message, processed: index, matched: matchedIds.length })
-        return
+        refreshCounts()
+        return fail(`${error.message} Matches so far are saved; resume to continue.`)
       }
-      updateItem.run('error', null, null, null, track.isrc, String((error as Error).message ?? error), jobId, index)
+      updateItem.run('error', null, null, null, track.isrc, String((error as Error).message ?? error), jobId, item.position)
     }
-    updateJob(jobId, { processed: index + 1, matched: matchedIds.length })
+    refreshCounts()
   }
 
-  if (matchedIds.length === 0) {
-    updateJob(jobId, { status: 'failed', error: 'No tracks could be matched; nothing was created.' })
-    return
-  }
+  // 3. Write: reuse the playlist from a previous attempt, and add only what isn't there yet.
+  let toAdd = db
+    .query<{ position: number; destId: string }, [number]>(
+      `SELECT position, dest_id AS destId FROM transfer_items
+       WHERE job_id = ? AND status = 'matched' AND added = 0 ORDER BY position`,
+    )
+    .all(jobId)
+  let alreadyAdded = new Set(
+    db
+      .query<{ destId: string }, [number]>(`SELECT dest_id AS destId FROM transfer_items WHERE job_id = ? AND added = 1`)
+      .all(jobId)
+      .map((row) => row.destId),
+  )
+  let job = db
+    .query<{ playlistId: string | null; sourceName: string }, [number]>(
+      'SELECT playlist_id AS playlistId, source_name AS sourceName FROM transfer_jobs WHERE id = ?',
+    )
+    .get(jobId)!
+
+  if (!job.playlistId && toAdd.length === 0) return fail('No tracks could be matched; nothing was created.')
 
   updateJob(jobId, { status: 'writing' })
-  let job = getJob(userId, jobId)!
-  let playlist = await session.createPlaylist(
-    job.sourceName,
-    `Transferred from Spotify by spotify-insights on ${new Date().toLocaleDateString('en-US')}`,
-  )
-  updateJob(jobId, { playlist_url: playlist.url })
-  // Deduplicate while keeping order; services reject or double-add repeats.
-  await session.addTracks(playlist.id, [...new Set(matchedIds)])
+  let playlistId = job.playlistId
+  try {
+    if (!playlistId) {
+      let playlist = await session.createPlaylist(
+        job.sourceName,
+        `Transferred from Spotify by spotify-insights on ${new Date().toLocaleDateString('en-US')}`,
+      )
+      playlistId = playlist.id
+      updateJob(jobId, { playlist_id: playlist.id, playlist_url: playlist.url })
+    }
+
+    let markAdded = db.query('UPDATE transfer_items SET added = 1 WHERE job_id = ? AND position = ?')
+    for (let index = 0; index < toAdd.length; index += BATCH) {
+      let chunk = toAdd.slice(index, index + BATCH)
+      // Services reject or double-add repeats, so each destination track is added once.
+      let ids = [...new Set(chunk.map((item) => item.destId))].filter((id) => !alreadyAdded.has(id))
+      if (ids.length) await session.addTracks(playlistId, ids)
+      ids.forEach((id) => alreadyAdded.add(id))
+      db.transaction(() => chunk.forEach((item) => markAdded.run(jobId, item.position)))()
+    }
+  } catch (error) {
+    return fail(`${(error as Error).message} Resume to finish adding tracks to the same playlist.`)
+  }
   updateJob(jobId, { status: 'done' })
 }

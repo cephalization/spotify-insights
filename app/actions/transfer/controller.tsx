@@ -10,7 +10,7 @@ import type { SpotifyPlaylist } from '../../lib/spotify/types.ts'
 import { deleteConnection, listConnections, saveConnection } from '../../lib/transfer/connections.ts'
 import { DESTINATION_INFO, getDestination } from '../../lib/transfer/destinations.ts'
 import { FILE_FORMATS, fileName, isFileFormat, renderFile } from '../../lib/transfer/files.ts'
-import { getJob, getJobItems, listJobs, startTransfer } from '../../lib/transfer/jobs.ts'
+import { getJob, getJobItems, listJobs, resumeTransfer, startTransfer } from '../../lib/transfer/jobs.ts'
 import { decodeSource, describeSource, ensureIsrc, loadSourceTracks } from '../../lib/transfer/sources.ts'
 import { routes } from '../../routes.ts'
 import { AppleConnectPage } from './apple-connect-page.tsx'
@@ -106,6 +106,12 @@ export default createController(routes.transfer, {
       let job = getJob(user.id, Number(context.params.jobId))
       if (!job) return new Response('Transfer not found', { status: 404 })
       return context.render(<JobPage user={user} job={job} items={getJobItems(job.id)} />)
+    },
+
+    resume(context) {
+      let jobId = Number(context.params.jobId)
+      resumeTransfer(context.auth.identity.id, jobId)
+      return redirect(routes.transfer.job.href({ jobId: String(jobId) }), 303)
     },
 
     jobStatus(context) {

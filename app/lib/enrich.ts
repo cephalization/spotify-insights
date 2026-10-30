@@ -1,3 +1,4 @@
+import { bumpDataVersion } from './cache.ts'
 import { upsertArtist, upsertTrack } from './catalog.ts'
 import { db } from './db.ts'
 import {
@@ -59,13 +60,21 @@ export function getMetadataCoverage(userId: string) {
     counts = { maxId, ...row }
     playCounts.set(userId, counts)
   }
+  // Per-user counts via index lookups (plays_user_track / plays_user_artist) from the small catalog tables.
   let { withMetadata } = db
-    .query<{ withMetadata: number }, []>("SELECT count(*) AS withMetadata FROM tracks WHERE enriched_at IS NOT NULL")
-    .get()!
-  let { withImages } = db.query<{ withImages: number }, []>('SELECT count(*) AS withImages FROM artists WHERE image_url IS NOT NULL').get()!
+    .query<{ withMetadata: number }, [string]>(
+      `SELECT count(*) AS withMetadata FROM tracks t
+       WHERE t.enriched_at IS NOT NULL AND EXISTS (SELECT 1 FROM plays p WHERE p.user_id = ? AND p.track_uri = t.uri)`,
+    )
+    .get(userId)!
+  let { withImages } = db
+    .query<{ withImages: number }, [string]>(
+      `SELECT count(*) AS withImages FROM artists a
+       WHERE a.image_url IS NOT NULL AND EXISTS (SELECT 1 FROM plays p WHERE p.user_id = ? AND p.artist_name = a.name)`,
+    )
+    .get(userId)!
   return {
     tracks: counts.tracks,
-    // The tracks table can also hold playlist tracks you never played; clamp so the bar never passes 100%.
     withMetadata: Math.min(withMetadata, counts.tracks),
     artists: counts.artists,
     withImages: Math.min(withImages, counts.artists),
@@ -128,6 +137,7 @@ async function runEnrichment(userId: string, budget: EnrichBudget, client: Spoti
           `INSERT OR IGNORE INTO tracks (uri, name, artist_name, album_name, enriched_at)
            SELECT track_uri, track_name, artist_name, album_name, ? FROM plays WHERE track_uri = ? LIMIT 1`,
         ).run(Date.now(), uri)
+        bumpDataVersion()
       }
       status.tracks.done++
       await pace()

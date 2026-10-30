@@ -122,4 +122,17 @@ describe('ZIP export', () => {
     expect(files).toHaveLength(1)
     expect(files[0]!.plays).toHaveLength(1)
   })
+
+  test('refuses entries that inflate beyond their declared size (zip bomb)', () => {
+    let zip = buildZip({ 'Streaming_History_Audio_bomb.json': 'x'.repeat(100_000) })
+    // Lie about the uncompressed size in the central directory.
+    let view = new DataView(zip.buffer, zip.byteOffset)
+    for (let offset = zip.length - 22; offset >= 0; offset--) {
+      if (view.getUint32(offset, true) === 0x02014b50) {
+        view.setUint32(offset + 24, 1_000, true)
+        break
+      }
+    }
+    expect(() => readZip(zip)[0]!.read()).toThrow()
+  })
 })

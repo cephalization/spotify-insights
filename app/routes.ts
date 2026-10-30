@@ -40,6 +40,7 @@ export const routes = route({
     start: post('/transfer/start'),
     job: get('/transfer/jobs/:jobId'),
     jobStatus: get('/transfer/jobs/:jobId/status.json'),
+    resume: post('/transfer/jobs/:jobId/resume'),
     connect: get('/connect/:service'),
     connectCallback: get('/connect/:service/callback'),
     // MusicKit (Apple Music) posts the Music User Token here instead of using an OAuth redirect.

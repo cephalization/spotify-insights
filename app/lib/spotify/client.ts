@@ -1,6 +1,6 @@
-import { refreshExternalAuth } from 'remix/auth'
+import { refreshExternalAuth, type OAuthTokens } from 'remix/auth'
 
-import { isExpired } from '../oauth.ts'
+import { isExpired, OAuthTokenError } from '../oauth.ts'
 import { clearUserTokens, getUserTokens, saveUserTokens } from '../users.ts'
 import { spotifyProvider } from './provider.ts'
 import type {
@@ -53,8 +53,38 @@ export interface SpotifyClient {
   savedTracks(max?: number): Promise<SpotifyTrack[]>
 }
 
+// One refresh at a time per user, shared by every client in the process (sync, enrichment, transfers,
+// page requests). Spotify may rotate refresh tokens, so parallel refreshes would invalidate each other.
+const refreshes = new Map<string, Promise<OAuthTokens>>()
+
+function refreshUserTokens(userId: string, stale: OAuthTokens): Promise<OAuthTokens> {
+  let inFlight = refreshes.get(userId)
+  if (inFlight) return inFlight
+
+  let refresh = (async () => {
+    // Another process (or an earlier refresh) may already have stored a fresher token.
+    let latest = (await getUserTokens(userId)) ?? stale
+    if (latest.accessToken !== stale.accessToken && !isExpired(latest)) return latest
+    try {
+      let tokens = (await refreshExternalAuth(spotifyProvider, latest)).tokens
+      await saveUserTokens(userId, tokens)
+      return tokens
+    } catch (error) {
+      // Only a definitively rejected grant disconnects the user. Network errors and 5xx are temporary.
+      if (error instanceof OAuthTokenError && error.isRevoked) {
+        clearUserTokens(userId)
+        throw new SpotifyAuthError(`Spotify session expired: ${error.message}`)
+      }
+      throw new SpotifyApiError(error instanceof OAuthTokenError ? error.status : 0, `Couldn't refresh Spotify token: ${(error as Error).message}`)
+    }
+  })().finally(() => refreshes.delete(userId))
+
+  refreshes.set(userId, refresh)
+  return refresh
+}
+
 export function createSpotifyClient(userId: string, fetchImpl: typeof fetch = fetch): SpotifyClient {
-  let tokensPromise: ReturnType<typeof getUserTokens> | undefined
+  let tokensPromise: Promise<OAuthTokens | null> | undefined
 
   async function accessToken(forceRefresh = false): Promise<string> {
     tokensPromise ??= getUserTokens(userId)
@@ -62,13 +92,7 @@ export function createSpotifyClient(userId: string, fetchImpl: typeof fetch = fe
     if (!tokens) throw new SpotifyAuthError('Not connected to Spotify. Log in again.')
 
     if (forceRefresh || isExpired(tokens)) {
-      try {
-        tokens = (await refreshExternalAuth(spotifyProvider, tokens)).tokens
-      } catch (error) {
-        clearUserTokens(userId)
-        throw new SpotifyAuthError(`Spotify session expired: ${(error as Error).message}`)
-      }
-      await saveUserTokens(userId, tokens)
+      tokens = await refreshUserTokens(userId, tokens)
       tokensPromise = Promise.resolve(tokens)
     }
     return tokens.accessToken

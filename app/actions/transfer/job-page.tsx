@@ -6,6 +6,7 @@ import type { User } from '../../lib/users.ts'
 import { routes } from '../../routes.ts'
 import { AppShell } from '../../ui/layout.tsx'
 import { JobProgress } from '../../ui/public/job-progress.tsx'
+import { PendingForm } from '../../ui/public/pending-form.tsx'
 
 const STATUS_STYLES: Record<TransferItem['status'], string> = {
   pending: 'text-ink-500',
@@ -46,7 +47,7 @@ export function JobPage(handle: Handle<{ user: User; job: TransferJob; items: Tr
           </a>
         </p>
 
-        <section class="card p-5">
+        <section class="card space-y-4 p-5">
           <JobProgress
             statusUrl={routes.transfer.jobStatus.href({ jobId: String(job.id) })}
             initial={{
@@ -58,6 +59,14 @@ export function JobPage(handle: Handle<{ user: User; job: TransferJob; items: Tr
               playlistUrl: job.playlistUrl,
             }}
           />
+          {job.status === 'failed' ? (
+            <PendingForm
+              action={routes.transfer.resume.href({ jobId: String(job.id) })}
+              buttonClass="btn-ghost"
+              label={job.matched > 0 ? `Resume (keeps ${job.matched} matches)` : 'Retry'}
+              pendingLabel="Resuming…"
+            />
+          ) : null}
         </section>
 
         {missing.length > 0 && job.status === 'done' ? (

@@ -126,6 +126,12 @@ const migrations = [
   /* sql */ `
   CREATE INDEX plays_user_artist ON plays (user_id, artist_name, played_at);
   `,
+  /* sql */ `
+  -- Resumable transfers: the full source track, whether it reached the playlist, and the playlist id.
+  ALTER TABLE transfer_items ADD COLUMN track_json TEXT;
+  ALTER TABLE transfer_items ADD COLUMN added INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE transfer_jobs ADD COLUMN playlist_id TEXT;
+  `,
 ]
 
 export type DB = Database

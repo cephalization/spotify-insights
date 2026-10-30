@@ -1,6 +1,12 @@
 // Minimal ZIP reader for Spotify's privacy export (my_spotify_data.zip). Bun.Archive handles tar/gzip
-// but not ZIP, and the format is simple enough that we read the central directory ourselves and
-// inflate entries with Bun.inflateSync (raw DEFLATE).
+// but not ZIP, and the format is simple enough that we read the central directory ourselves. Entries
+// are inflated with zlib's raw DEFLATE, capped at their declared size so a crafted archive can't
+// balloon memory (zip bomb).
+
+import { inflateRawSync } from 'node:zlib'
+
+/** Spotify's history files are a few MB each; anything near this is not a real export. */
+const MAX_ENTRY_BYTES = 256 * 1024 * 1024
 
 export interface ZipEntry {
   name: string
@@ -61,7 +67,12 @@ export function readZip(bytes: Uint8Array): ZipEntry[] {
         let start = localOffset + 30 + localNameLength + localExtraLength
         let data = bytes.subarray(start, start + compressedSize)
         if (method === 0) return data
-        if (method === 8) return Bun.inflateSync(data as Uint8Array<ArrayBuffer>)
+        if (method === 8) {
+          if (size > MAX_ENTRY_BYTES) throw new Error(`${name} is too large to be a streaming history file`)
+          let output = inflateRawSync(data, { maxOutputLength: Math.max(size, 1) })
+          if (output.length !== size) throw new Error(`Corrupt ZIP entry: ${name} (size mismatch)`)
+          return new Uint8Array(output.buffer, output.byteOffset, output.byteLength)
+        }
         throw new Error(`Unsupported ZIP compression method ${method} for ${name}`)
       },
     })

@@ -6,7 +6,8 @@ export {}
 // the live Spotify API (Spotify's Top, Transfer playlists) will show an error in this mode.
 
 Bun.env.DATABASE_PATH = 'data/demo.sqlite'
-Bun.env.DEMO_USER = 'demo'
+// Demo auth is switched on in-process only (see app/env.ts), never via environment variables.
+;(globalThis as { __insightsDemoUser?: string }).__insightsDemoUser = 'demo'
 Bun.env.SESSION_SECRET ||= 'demo-session-secret-not-for-real-use'
 Bun.env.SPOTIFY_CLIENT_ID ||= 'demo'
 Bun.env.SPOTIFY_CLIENT_SECRET ||= 'demo'

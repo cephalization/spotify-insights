@@ -135,7 +135,7 @@ export function RewindPage(handle: Handle<{ user: User; years: YearSummary[]; re
           <div class="relative grid items-end gap-8 lg:grid-cols-[1fr_auto]">
             <div>
               <p class="eyebrow text-ink-200">{partialYear ? `${year} so far` : `Your ${year}`}</p>
-              <p class="mt-3 font-display text-6xl font-black tracking-tighter tabular-nums sm:text-8xl">{formatNumber(minutes)}</p>
+              <p class="mt-3 font-display text-6xl font-black tracking-tighter tabular-nums sm:text-8xl">{minutes.toLocaleString('en-US')}</p>
               <p class="mt-1 text-xl font-semibold text-ink-200">minutes of music</p>
               <p class="mt-4 max-w-xl text-ink-200">
                 That's {(totals.ms / 86_400_000).toFixed(1)} days of listening across {formatNumber(totals.tracks)} tracks by{' '}

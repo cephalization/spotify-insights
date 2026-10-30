@@ -67,7 +67,7 @@ export default createController(routes.transfer, {
       let title = describeSource(source, user.id)
       let client = createSpotifyClient(user.id)
       let tracks = await loadSourceTracks(user.id, source, client)
-      if (source.kind === 'top') {
+      if (source.kind === 'top' || source.kind === 'forgotten') {
         // Plays imported from the export have no ISRC yet; look them up (cached) so the file is portable.
         // Best effort: if Spotify is unreachable, export what we have.
         try {

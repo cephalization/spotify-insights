@@ -26,6 +26,12 @@ interface DashboardProps {
   attribution: { synced: number; total: number }
 }
 
+/** Tracks and albums carry the (primary) artist name as their subtitle. */
+function artistHref(item: TopItem) {
+  let name = item.subtitle?.split(', ')[0]
+  return name ? routes.explore.artist.href({ name }) : null
+}
+
 function Panel(handle: Handle<{ title: string; description?: string; action?: RemixNode; children?: RemixNode; class?: string }>) {
   return () => (
     <section class={`card p-5 sm:p-6 ${handle.props.class ?? ''}`}>
@@ -130,13 +136,13 @@ export function DashboardPage(handle: Handle<DashboardProps>) {
               </a>
             }
           >
-            <RankList items={tracks} sort={sort} />
+            <RankList items={tracks} sort={sort} subtitleHrefFor={artistHref} />
           </Panel>
           <Panel title="Top artists">
-            <RankList items={artists} sort={sort} />
+            <RankList items={artists} sort={sort} hrefFor={(item) => artistHref({ ...item, subtitle: item.name })} roundImages />
           </Panel>
           <Panel title="Top albums">
-            <RankList items={albums} sort={sort} />
+            <RankList items={albums} sort={sort} subtitleHrefFor={artistHref} />
           </Panel>
           <Panel title="Top playlists" description="Which playlist you were playing from">
             {attribution.synced < attribution.total ? (

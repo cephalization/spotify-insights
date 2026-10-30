@@ -122,7 +122,8 @@ export function bucketKeys(range: DateRange): string[] {
 
 export function formatBucket(key: string, bucket: Bucket) {
   if (bucket === 'month') {
-    return Temporal.PlainYearMonth.from(key).toLocaleString('en-US', { month: 'short', year: 'numeric', calendar: 'iso8601' })
+    // PlainYearMonth localizes oddly ("2024 May"); format the first of the month instead.
+    return Temporal.PlainYearMonth.from(key).toPlainDate({ day: 1 }).toLocaleString('en-US', { month: 'short', year: 'numeric' })
   }
   let date = Temporal.PlainDate.from(key)
   return (bucket === 'week' ? 'Week of ' : '') + date.toLocaleString('en-US', { month: 'short', day: 'numeric' })

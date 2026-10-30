@@ -123,6 +123,9 @@ const migrations = [
   );
   CREATE INDEX tracks_artist ON tracks (artist_uri);
   `,
+  /* sql */ `
+  CREATE INDEX plays_user_artist ON plays (user_id, artist_name, played_at);
+  `,
 ]
 
 export type DB = Database

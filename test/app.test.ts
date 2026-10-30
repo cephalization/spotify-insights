@@ -131,6 +131,21 @@ describe('app', () => {
     expect(html).toContain('range-picker.tsx')
   })
 
+  test('rewind, rediscover and artist pages render from the play log', async () => {
+    let rewind = await request('/rewind')
+    expect(rewind.status).toBe(302)
+    let year = await request(rewind.headers.get('Location')!)
+    expect(year.status).toBe(200)
+    expect(await year.text()).toContain('minutes of music')
+
+    expect((await request('/rediscover')).status).toBe(200)
+
+    let artist = await request(routes.explore.artist.href({ name: 'Band' }))
+    expect(artist.status).toBe(200)
+    expect(await artist.text()).toContain('all-time')
+    expect((await request(routes.explore.artist.href({ name: 'AC/DC & Friends' }))).status).toBe(404)
+  })
+
   test('uploading a history file imports plays', async () => {
     let body = new FormData()
     body.append(

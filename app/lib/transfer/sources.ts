@@ -4,6 +4,7 @@ import { createSpotifyClient, idFromUri, SpotifyApiError, type SpotifyClient } f
 import type { SpotifyTrack } from '../spotify/types.ts'
 import { getTopTracks } from '../stats.ts'
 import { getCoverage } from '../plays.ts'
+import { getForgottenFavorites } from '../rediscover.ts'
 
 // A transfer source is anything that resolves to an ordered list of tracks.
 
@@ -11,6 +12,7 @@ export type TransferSource =
   | { kind: 'liked' }
   | { kind: 'playlist'; id: string; name: string }
   | { kind: 'top'; range: string; from?: string; to?: string; limit: number }
+  | { kind: 'forgotten'; limit: number }
 
 export interface PortableTrack {
   name: string
@@ -44,6 +46,8 @@ export function decodeSource(value: string): TransferSource | null {
         to: params.get('to') ?? undefined,
         limit: Math.min(Math.max(Number(params.get('limit')) || 50, 1), 500),
       }
+    case 'forgotten':
+      return { kind: 'forgotten', limit: Math.min(Math.max(Number(params.get('limit')) || 50, 1), 200) }
     default:
       return null
   }
@@ -61,6 +65,8 @@ export function describeSource(source: TransferSource, userId?: string): string 
         : source.range
       return `Top ${source.limit} tracks · ${label}`
     }
+    case 'forgotten':
+      return 'Forgotten Favorites'
   }
 }
 
@@ -110,6 +116,15 @@ export async function loadSourceTracks(
         spotifyUri: item.uri,
       }))
     }
+    case 'forgotten':
+      return getForgottenFavorites(userId, { limit: source.limit }).map((item) => ({
+        name: item.name,
+        artists: [item.artist],
+        album: null,
+        isrc: item.uri ? getTrackIsrc(item.uri) : null,
+        durationMs: null,
+        spotifyUri: item.uri,
+      }))
   }
 }
 

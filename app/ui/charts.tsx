@@ -117,10 +117,21 @@ export function Heatmap(handle: Handle<{ grid: number[][] }>) {
 }
 
 export function RankList(
-  handle: Handle<{ items: TopItem[]; sort: SortBy; empty?: string; showImage?: boolean; limit?: number }>,
+  handle: Handle<{
+    items: TopItem[]
+    sort: SortBy
+    empty?: string
+    showImage?: boolean
+    limit?: number
+    /** Internal link for the item's name (defaults to opening it on Spotify). */
+    hrefFor?: (item: TopItem) => string | null
+    /** Link for the subtitle, e.g. the artist of a track. */
+    subtitleHrefFor?: (item: TopItem) => string | null
+    roundImages?: boolean
+  }>,
 ) {
   return () => {
-    let { items, sort, empty, showImage = true, limit = 10 } = handle.props
+    let { items, sort, empty, showImage = true, limit = 10, hrefFor, subtitleHrefFor, roundImages } = handle.props
     if (items.length === 0) {
       return <p class="py-8 text-center text-sm text-ink-500">{empty ?? 'Nothing here for this range yet.'}</p>
     }
@@ -131,28 +142,50 @@ export function RankList(
       <ol class="divide-y divide-white/5">
         {visible.map((item, index) => {
           let value = sort === 'plays' ? item.plays : item.ms
-          let url = spotifyUrl(item.uri)
+          let internal = hrefFor?.(item) ?? null
+          let url = internal ?? spotifyUrl(item.uri)
+          let subtitleHref = subtitleHrefFor?.(item) ?? null
           return (
             <li key={item.key} class="group relative flex items-center gap-3 py-2.5 animate-rise" style={{ animationDelay: `${index * 25}ms` }}>
               <span class="w-6 shrink-0 text-right text-sm font-semibold text-ink-500 tabular-nums">{index + 1}</span>
               {showImage ? (
                 item.imageUrl ? (
-                  <img src={item.imageUrl} alt="" loading="lazy" class="size-10 shrink-0 rounded-md object-cover" />
+                  <img
+                    src={item.imageUrl}
+                    alt=""
+                    loading="lazy"
+                    class={`size-10 shrink-0 object-cover ${roundImages ? 'rounded-full' : 'rounded-md'}`}
+                  />
                 ) : (
-                  <span class="grid size-10 shrink-0 place-items-center rounded-md bg-ink-800 text-ink-500">♪</span>
+                  <span class={`grid size-10 shrink-0 place-items-center bg-ink-800 text-ink-500 ${roundImages ? 'rounded-full' : 'rounded-md'}`}>
+                    ♪
+                  </span>
                 )
               ) : null}
               <div class="min-w-0 flex-1">
                 <div class="flex items-baseline gap-2">
                   {url ? (
-                    <a href={url} target="_blank" rel="noreferrer" class="truncate text-sm font-medium hover:text-brand-300 hover:underline">
+                    <a
+                      href={url}
+                      target={internal ? undefined : '_blank'}
+                      rel={internal ? undefined : 'noreferrer'}
+                      class="truncate text-sm font-medium hover:text-brand-300 hover:underline"
+                    >
                       {item.name}
                     </a>
                   ) : (
                     <span class="truncate text-sm font-medium">{item.name}</span>
                   )}
                 </div>
-                {item.subtitle ? <p class="truncate text-xs text-ink-400">{item.subtitle}</p> : null}
+                {item.subtitle ? (
+                  subtitleHref ? (
+                    <a href={subtitleHref} class="block truncate text-xs text-ink-400 hover:text-ink-50 hover:underline">
+                      {item.subtitle}
+                    </a>
+                  ) : (
+                    <p class="truncate text-xs text-ink-400">{item.subtitle}</p>
+                  )
+                ) : null}
                 <div class="mt-1.5 h-1 overflow-hidden rounded-full bg-white/5">
                   <div
                     class="h-full rounded-full bg-gradient-to-r from-brand-600 to-brand-400"

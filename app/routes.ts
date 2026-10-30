@@ -16,6 +16,16 @@ export const routes = route({
     spotifyTop: get('/dashboard/spotify-top'),
   },
 
+  rewind: {
+    index: get('/rewind'),
+    year: get('/rewind/:year'),
+  },
+
+  explore: {
+    rediscover: get('/rediscover'),
+    artist: get('/artists/:name'),
+  },
+
   data: {
     index: get('/data'),
     upload: post('/data/upload'),

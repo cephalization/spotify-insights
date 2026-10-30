@@ -1,11 +1,13 @@
 import type { Handle } from 'remix/component'
 
+import type { EnrichStatus } from '../../lib/enrich.ts'
 import type { DataCoverage, ImportSummary } from '../../lib/plays.ts'
 import type { User } from '../../lib/users.ts'
 import { routes } from '../../routes.ts'
 import { StatCard } from '../../ui/charts.tsx'
 import { formatDate, formatNumber, formatRelative } from '../../ui/format.ts'
 import { AppShell, Notice } from '../../ui/layout.tsx'
+import { EnrichProgress } from '../../ui/public/enrich-progress.tsx'
 import { PendingForm } from '../../ui/public/pending-form.tsx'
 
 export interface Flash {
@@ -18,12 +20,14 @@ interface DataPageProps {
   coverage: DataCoverage
   imports: ImportSummary[]
   syncCron: string
+  enrichment: EnrichStatus
+  metadata: { tracks: number; withMetadata: number; artists: number; withImages: number }
   flash?: Flash
 }
 
 export function DataPage(handle: Handle<DataPageProps>) {
   return () => {
-    let { user, coverage, imports, syncCron, flash } = handle.props
+    let { user, coverage, imports, syncCron, enrichment, metadata, flash } = handle.props
 
     return (
       <AppShell user={user} section="data" title="Data & Sync">
@@ -102,6 +106,40 @@ export function DataPage(handle: Handle<DataPageProps>) {
             <PendingForm action={routes.data.sync.href()} class="mt-5" buttonClass="btn-ghost" label="Sync now" pendingLabel="Syncing…" />
           </section>
         </div>
+
+        {coverage.total > 0 ? (
+          <section class="card mt-4 grid gap-6 p-6 md:grid-cols-[1fr_1.2fr]">
+            <div>
+              <p class="eyebrow">Step 3</p>
+              <h2 class="mt-1 text-lg font-semibold">Artwork &amp; metadata</h2>
+              <p class="mt-2 text-sm text-ink-400">
+                The export has names but no album art, artist photos, or ISRCs. After each import, the app looks up your most-played
+                tracks and artists one request at a time (Development Mode apps can't fetch in batches). Sync then fills in a few
+                more each run.
+              </p>
+              <PendingForm
+                action={routes.data.enrich.href()}
+                class="mt-4"
+                buttonClass="btn-ghost"
+                label="Fetch more now"
+                pendingLabel="Starting…"
+              />
+            </div>
+            <EnrichProgress
+              statusUrl={routes.data.enrichStatus.href()}
+              initial={{
+                status: {
+                  running: enrichment.running,
+                  phase: enrichment.phase,
+                  tracks: enrichment.tracks,
+                  artists: enrichment.artists,
+                  error: enrichment.error,
+                },
+                metadata,
+              }}
+            />
+          </section>
+        ) : null}
 
         {imports.length > 0 ? (
           <section class="card mt-4 p-6">

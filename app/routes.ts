@@ -20,6 +20,8 @@ export const routes = route({
     index: get('/data'),
     upload: post('/data/upload'),
     sync: post('/data/sync'),
+    enrich: post('/data/enrich'),
+    enrichStatus: get('/data/enrich-status.json'),
   },
 
   transfer: {

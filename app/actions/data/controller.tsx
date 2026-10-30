@@ -3,6 +3,7 @@ import { redirect } from 'remix/response/redirect'
 import { createController } from 'remix/router'
 
 import { importHistoryInBackground } from '../../lib/history/import.ts'
+import { enrichLibrary, getEnrichStatus, getMetadataCoverage } from '../../lib/enrich.ts'
 import { getCoverage, listImports } from '../../lib/plays.ts'
 import { syncUser } from '../../lib/sync.ts'
 import { env } from '../../env.ts'
@@ -23,6 +24,8 @@ export default createController(routes.data, {
           coverage={getCoverage(user.id)}
           imports={listImports(user.id)}
           syncCron={env.syncCron}
+          enrichment={getEnrichStatus(user.id)}
+          metadata={getMetadataCoverage(user.id)}
           flash={context.session.get('flash') as Flash | undefined}
         />,
       )
@@ -53,12 +56,26 @@ export default createController(routes.data, {
           return redirect(routes.data.index.href(), 303)
         }
 
+        startBackgroundEnrichment(user.id)
         context.session.flash('flash', {
           tone: 'success',
           message: `Imported ${inserted.toLocaleString()} new plays (${(read - inserted).toLocaleString()} were already here or duplicated by sync).`,
         })
         return redirect(routes.data.index.href(), 303)
       },
+    },
+
+    enrich(context) {
+      startBackgroundEnrichment(context.auth.identity.id)
+      return redirect(routes.data.index.href(), 303)
+    },
+
+    enrichStatus(context) {
+      let userId = context.auth.identity.id
+      return Response.json(
+        { status: getEnrichStatus(userId), metadata: getMetadataCoverage(userId) },
+        { headers: { 'Cache-Control': 'no-store' } },
+      )
     },
 
     async sync(context) {
@@ -76,3 +93,11 @@ export default createController(routes.data, {
     },
   },
 })
+
+/** After an import, fetch artwork and ISRCs for the most-played tracks and artists without blocking. */
+function startBackgroundEnrichment(userId: string) {
+  if (env.demoUser) return
+  void enrichLibrary(userId, { tracks: 500, artists: 150, paceMs: 120 }).catch((error) =>
+    console.error('Background enrichment failed', error),
+  )
+}

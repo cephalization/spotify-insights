@@ -46,6 +46,7 @@ export interface SpotifyClient {
   topTracks(range: TimeRange, limit?: number): Promise<SpotifyTrack[]>
   topArtists(range: TimeRange, limit?: number): Promise<SpotifyArtist[]>
   track(id: string): Promise<SpotifyTrack>
+  artist(id: string): Promise<SpotifyArtist>
   playlist(id: string): Promise<SpotifyPlaylist>
   myPlaylists(): Promise<SpotifyPlaylist[]>
   playlistTracks(id: string): Promise<SpotifyTrack[]>
@@ -134,6 +135,8 @@ export function createSpotifyClient(userId: string, fetchImpl: typeof fetch = fe
 
     // Batch endpoints (GET /tracks?ids=) were removed for Dev Mode apps in Feb 2026.
     track: (id) => client.get(`/tracks/${id}`),
+
+    artist: (id) => client.get(`/artists/${id}`),
 
     playlist: (id) => client.get(`/playlists/${id}`, { fields: 'id,uri,name,images,owner(id,display_name)' }),
 

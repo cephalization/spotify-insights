@@ -1,5 +1,6 @@
 import { markContextUnavailable, upsertPlaylistContext, upsertTrack } from './catalog.ts'
 import { db } from './db.ts'
+import { enrichLibrary, isEnriching } from './enrich.ts'
 import { insertPlays } from './plays.ts'
 import {
   createSpotifyClient,
@@ -16,6 +17,7 @@ import { getUser, listUsersWithTokens, markSynced } from './users.ts'
 // requests resolving playlist names and backfilling track metadata (art, ISRC) for imported plays.
 
 const ENRICH_TRACKS_PER_RUN = 20
+const ENRICH_ARTISTS_PER_RUN = 10
 const RESOLVE_CONTEXTS_PER_RUN = 10
 
 export interface SyncResult {
@@ -65,7 +67,11 @@ async function runSync(userId: string, client: SpotifyClient): Promise<SyncResul
     markSynced(userId, newest || null)
 
     result.resolvedContexts = await resolveContexts(userId, client)
-    result.enrichedTracks = await enrichTracks(userId, client)
+    // A large post-import enrichment may already be running; don't block the sync on it.
+    if (!isEnriching(userId)) {
+      let enriched = await enrichLibrary(userId, { tracks: ENRICH_TRACKS_PER_RUN, artists: ENRICH_ARTISTS_PER_RUN }, client)
+      result.enrichedTracks = enriched.tracks.done
+    }
   } catch (error) {
     if (error instanceof SpotifyAuthError || error instanceof SpotifyQuotaError || error instanceof SpotifyApiError) {
       result.error = error.message
@@ -100,34 +106,6 @@ async function resolveContexts(userId: string, client: SpotifyClient) {
     }
   }
   return resolved
-}
-
-async function enrichTracks(userId: string, client: SpotifyClient) {
-  // Most-played tracks first: those are the ones the dashboard shows with art.
-  let pending = db
-    .query<{ uri: string }, [string, number]>(
-      `SELECT p.track_uri AS uri FROM plays p
-       LEFT JOIN tracks t ON t.uri = p.track_uri
-       WHERE p.user_id = ? AND p.track_uri LIKE 'spotify:track:%' AND t.uri IS NULL
-       GROUP BY p.track_uri ORDER BY count(*) DESC LIMIT ?`,
-    )
-    .all(userId, ENRICH_TRACKS_PER_RUN)
-
-  let enriched = 0
-  for (let { uri } of pending) {
-    try {
-      upsertTrack(await client.track(idFromUri(uri)))
-      enriched++
-    } catch (error) {
-      if (!(error instanceof SpotifyApiError && [400, 404].includes(error.status))) throw error
-      // Gone from the catalog: cache what the export told us so we don't ask again.
-      db.query(
-        `INSERT OR IGNORE INTO tracks (uri, name, artist_name, album_name, enriched_at)
-         SELECT track_uri, track_name, artist_name, album_name, ? FROM plays WHERE track_uri = ? LIMIT 1`,
-      ).run(Date.now(), uri)
-    }
-  }
-  return enriched
 }
 
 export async function syncAllUsers() {

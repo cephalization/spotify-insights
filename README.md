@@ -1,16 +1,31 @@
 # Spotify Insights
 
-A private, self-hosted dashboard for your Spotify listening. It shows your most-played tracks, artists, albums and playlists for **any** date range, and can move playlists, Liked Songs, or top tracks to other services.
+A private, self-hosted dashboard for your whole Spotify listening history. It shows your most-played tracks, artists, albums and playlists for **any** date range, gives you a Wrapped-style Rewind for every year since you joined, and moves playlists to Apple Music, TIDAL or YouTube Music.
 
 Built on **Bun 1.4** and **Remix 3**, with Tailwind CSS v4. Your data stays on your machine in SQLite.
 
 ```sh
 bun install
-bun run setup     # asks for your Spotify app's client ID/secret, writes .env
+bun run setup     # checks your Spotify (and optionally Apple Music) credentials, writes .env
 bun run dev       # http://127.0.0.1:44100
 ```
 
-Want to see the UI first? `bun run demo` starts the app with two years of generated listening data and no Spotify account.
+You can skip setup at first: `bun run dev` boots into a setup checklist. To see the UI with generated data, run `bun run demo`.
+
+| Insights | Rewind |
+| --- | --- |
+| ![Insights dashboard](docs/screenshots/dashboard.png) | ![Year in review](docs/screenshots/rewind.png) |
+| **Artist pages** | **Rediscover** |
+| ![Artist page](docs/screenshots/artist.png) | ![Forgotten favorites and on this day](docs/screenshots/rediscover.png) |
+
+## What's in it
+
+- **Insights**: listening time, plays, top tracks, artists, albums and playlists for any date range, ranked by plays or time. Includes a listening-over-time chart and a weekday × hour heatmap.
+- **Rewind**: a year in review for every year in your history. Minutes, song and artist of the year, biggest day, songs on repeat, longest streak, artists you discovered, a month-by-month leader, listening badges, and a one-click "top 100 of the year" playlist.
+- **Rediscover**: forgotten favorites (songs you played a lot that have gone quiet for 6+ months), which you can send straight to a playlist, plus *On this day* across past years.
+- **Artist pages**: lifetime rank, first song you heard, your history with them over time, and top tracks and albums.
+- **Transfer**: Liked Songs, your playlists, top tracks for any range, a year's top 100, or Forgotten Favorites. Download as CSV, JSON or XSPF, or send to Apple Music, TIDAL or YouTube Music. Matching uses ISRC first.
+- **Data & Sync**: import the privacy export (ZIP or JSON), keep up to date via `Bun.cron`, and watch artwork and artist photos fill in.
 
 ## Why it works this way (the 2026 Spotify API)
 
@@ -36,12 +51,15 @@ Scopes requested (read-only): `user-read-recently-played user-top-read user-libr
 
 1. Open [spotify.com/account/privacy](https://www.spotify.com/account/privacy/) and request **Extended streaming history**. Spotify says it can take up to 30 days; it's usually faster.
 2. Upload `my_spotify_data.zip` on **Data & Sync**, or run `bun run import ~/Downloads/my_spotify_data.zip`.
+3. Artwork, ISRCs and artist photos are fetched in the background for your most-played tracks and artists, about 650 single requests with pacing. **Data & Sync** shows progress; each sync also fills in a few more.
+
+Imports run on a Bun Worker, so a decade of history (around 300k streams, about 5 seconds) doesn't stall the server. Dashboard queries are cached until the data changes.
 
 Both the extended format (`Streaming_History_Audio_*.json`) and the basic one-year format (`StreamingHistory_music_*.json`) are supported. Re-imports are idempotent. A play seen by both the export and the sync is stored only once.
 
 ## Transfers
 
-On **Transfer**, pick a source (Liked Songs, a playlist you own, or your top 50 for a range), then either:
+On **Transfer**, pick a source (Liked Songs, a playlist you own, your top tracks for a range, a Rewind year, or Forgotten Favorites), then either:
 
 - **Download** it as CSV (title, artist, album, ISRC), JSON, or XSPF. Most transfer tools accept these.
 - **Send it to a service.** Tracks are matched by ISRC first, then by search. Each transfer runs as a background job with a per-track match report.
@@ -71,9 +89,9 @@ Adding a service means implementing `Destination` in `app/lib/transfer/` and reg
 
 ## What's used from the stack
 
-**Bun**: `Bun.serve` (with a native `routes` entry for `/healthz`), `bun:sqlite` (WAL), in-process `Bun.cron` for syncing, `Bun.inflateSync` for a small ZIP reader (since `Bun.Archive` handles tar but not ZIP), `Bun.Glob` in the import CLI, `bun test`, `bun run --parallel`, automatic `.env` loading, and native **Temporal** for date math.
+**Bun**: `Bun.serve` (with a native `routes` entry for `/healthz`), `bun:sqlite` (WAL, `PRAGMA data_version` for cross-connection cache invalidation), a `Worker` for imports, in-process `Bun.cron` for syncing, `Bun.inflateSync` for a small ZIP reader (since `Bun.Archive` handles tar but not ZIP), `Bun.Glob` in the import CLI, `bun test`, `bun run --parallel`, automatic `.env` loading, and native **Temporal** for date math.
 
-**Remix 3**: typed route map (`remix/routes`), controllers and middleware, server-rendered components with `clientEntry()` islands (range picker, pending forms, live job progress), Navigation API–enhanced links and forms, `remix/auth` with a custom Spotify OAuth/PKCE provider, session and auth middleware, `cop()` cross-origin protection, and an on-demand asset server (no bundler).
+**Remix 3**: typed route map (`remix/routes`), controllers and middleware, server-rendered components with `clientEntry()` islands (range picker, pending forms, live job and enrichment progress, MusicKit sign-in), Navigation API–enhanced links and forms, `remix/auth` with a custom Spotify OAuth/PKCE provider, session and auth middleware, `cop()` cross-origin protection, and an on-demand asset server (no bundler).
 
 **Styling**: Tailwind v4 (CSS-first `@theme`, `@utility`, OKLCH tokens), placed in a cascade layer next to Remix's `rmx` layer. Charts are server-rendered SVG with no client JS.
 
@@ -85,9 +103,11 @@ app/routes.ts             typed URL contract (also used by browser modules)
 app/router.ts             middleware stack + controller mapping
 app/actions/              controllers + route-owned pages
 app/ui/                   shared layout, SVG charts; ui/public/ = hydrated client entries
-app/lib/                  db, crypto, Spotify client/provider, history import, sync, stats, transfer
+app/lib/                  db, cache, crypto, Spotify client/provider, history import, sync, enrichment,
+                          stats, rewind, rediscover, artist profiles, transfer destinations
 scripts/                  setup, import, sync, demo
-test/                     bun test: parsing, stats, crypto, full OAuth + routes flow
+docs/screenshots/         generated from `bun run demo`
+test/                     bun test: parsing, stats, insights, enrichment, crypto, Apple Music, OAuth + routes
 ```
 
 ## Commands

@@ -1,3 +1,5 @@
+import { dirname } from 'node:path'
+
 import { createCookie } from 'remix/cookie'
 import { auth, createSessionAuthScheme, requireAuth, type AuthScheme } from 'remix/middleware/auth'
 import { session } from 'remix/middleware/session'
@@ -20,8 +22,9 @@ const sessionCookie = createCookie('__insights', {
   maxAge: 60 * 60 * 24 * 30,
 })
 
+// Next to the database, so sessions live on the same persistent volume in production.
 const sessionStorage =
-  env.nodeEnv === 'test' ? createMemorySessionStorage() : createFsSessionStorage('data/sessions')
+  env.nodeEnv === 'test' ? createMemorySessionStorage() : createFsSessionStorage(`${dirname(env.databasePath)}/sessions`)
 
 export function sessionMiddleware() {
   return session(sessionCookie, sessionStorage)

@@ -59,9 +59,15 @@ export default createController(routes.dashboard, {
         let [tracks, artists] = await Promise.all([client.topTracks(timeRange), client.topArtists(timeRange)])
         return context.render(<SpotifyTopPage user={user} timeRange={timeRange} tracks={tracks} artists={artists} />)
       } catch (error) {
-        if (error instanceof SpotifyAuthError && !env.demoUser) return redirect(routes.auth.login.href())
         return context.render(
-          <SpotifyTopPage user={user} timeRange={timeRange} tracks={[]} artists={[]} error={(error as Error).message} />,
+          <SpotifyTopPage
+            user={user}
+            timeRange={timeRange}
+            tracks={[]}
+            artists={[]}
+            error={(error as Error).message}
+            reconnect={error instanceof SpotifyAuthError && !env.demoUser}
+          />,
           { status: 502 },
         )
       }

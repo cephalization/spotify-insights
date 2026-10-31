@@ -143,7 +143,9 @@ export function LandingPage(handle: Handle<{ returnTo: string | null; error: str
                 </div>
               ) : null}
               <div class="mt-8 flex flex-wrap items-center gap-4">
+                {/* OAuth leaves the site, so opt out of Remix's in-page navigation (it can't follow cross-origin redirects). */}
                 <a
+                  data-rmx-document
                   href={setup.spotify ? loginHref : '#setup'}
                   class={`btn-primary px-6 py-3 text-base ${setup.spotify ? '' : 'pointer-events-none opacity-40'}`}
                   aria-disabled={setup.spotify ? undefined : 'true'}

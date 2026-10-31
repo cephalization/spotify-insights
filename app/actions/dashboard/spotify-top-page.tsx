@@ -13,10 +13,10 @@ export const TIME_RANGES: { value: TimeRange; label: string }[] = [
 ]
 
 export function SpotifyTopPage(
-  handle: Handle<{ user: User; timeRange: TimeRange; tracks: SpotifyTrack[]; artists: SpotifyArtist[]; error?: string }>,
+  handle: Handle<{ user: User; timeRange: TimeRange; tracks: SpotifyTrack[]; artists: SpotifyArtist[]; error?: string; reconnect?: boolean }>,
 ) {
   return () => {
-    let { user, timeRange, tracks, artists, error } = handle.props
+    let { user, timeRange, tracks, artists, error, reconnect } = handle.props
     let href = routes.dashboard.spotifyTop.href()
 
     let actions = (
@@ -42,7 +42,17 @@ export function SpotifyTopPage(
         </p>
         {error ? (
           <div class="mb-6">
-            <Notice tone="error">{error}</Notice>
+            <Notice tone="error">
+              {error}
+              {reconnect ? (
+                <>
+                  {' '}
+                  <a data-rmx-document href={routes.auth.login.href()} class="font-semibold underline">
+                    Reconnect Spotify
+                  </a>
+                </>
+              ) : null}
+            </Notice>
           </div>
         ) : null}
 

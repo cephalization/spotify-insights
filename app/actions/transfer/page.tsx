@@ -35,6 +35,7 @@ interface TransferPageProps {
   formats: { id: string; label: string }[]
   jobs: TransferJob[]
   error?: string
+  reconnect?: boolean
 }
 
 function SourceOption(
@@ -65,7 +66,7 @@ function SourceOption(
 
 export function TransferPage(handle: Handle<TransferPageProps>) {
   return () => {
-    let { user, playlists, extraSource, connections, destinations, formats, jobs, error } = handle.props
+    let { user, playlists, extraSource, connections, destinations, formats, jobs, error, reconnect } = handle.props
     let readable = playlists.filter((playlist) => playlist.readable)
     let unreadable = playlists.filter((playlist) => !playlist.readable)
     let connected = new Map(connections.map((connection) => [connection.service, connection]))
@@ -78,7 +79,17 @@ export function TransferPage(handle: Handle<TransferPageProps>) {
         </p>
         {error ? (
           <div class="mb-6">
-            <Notice tone="error">{error}</Notice>
+            <Notice tone="error">
+              {error}
+              {reconnect ? (
+                <>
+                  {' '}
+                  <a data-rmx-document href={routes.auth.login.href()} class="font-semibold underline">
+                    Reconnect Spotify
+                  </a>
+                </>
+              ) : null}
+            </Notice>
           </div>
         ) : null}
 
@@ -197,7 +208,7 @@ export function TransferPage(handle: Handle<TransferPageProps>) {
                       ) : (
                         <>
                           <p class="mt-1 text-xs text-ink-400">{destination.notes}</p>
-                          <a href={routes.transfer.connect.href({ service: destination.id })} class="btn-ghost mt-3">
+                          <a data-rmx-document href={routes.transfer.connect.href({ service: destination.id })} class="btn-ghost mt-3">
                             Connect {destination.name}
                           </a>
                         </>

@@ -24,10 +24,11 @@ export default createController(routes.transfer, {
       let user = context.auth.identity
       let playlists: SpotifyPlaylist[] = []
       let error: string | undefined
+      let reconnect = false
       try {
         playlists = await createSpotifyClient(user.id).myPlaylists()
       } catch (caught) {
-        if (caught instanceof SpotifyAuthError && !env.demoUser) return redirect(routes.auth.login.href())
+        reconnect = caught instanceof SpotifyAuthError && !env.demoUser
         error = (caught as Error).message
       }
 
@@ -54,6 +55,7 @@ export default createController(routes.transfer, {
           formats={Object.entries(FILE_FORMATS).map(([id, format]) => ({ id, label: format.label }))}
           jobs={listJobs(user.id)}
           error={error ?? (context.session.get('transferFlash') as string | undefined)}
+          reconnect={reconnect}
         />,
       )
     },

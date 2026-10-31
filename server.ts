@@ -25,16 +25,22 @@ const server = Bun.serve({
 })
 
 // In-process scheduler (Bun 1.3+): poll recently-played so no listening falls outside the 50-play window.
-const syncJob = Bun.cron(env.syncCron, async () => {
+async function runSync(reason: string) {
   try {
     for (let result of await syncAllUsers()) {
       let summary = result.error ? `error: ${result.error}` : `+${result.newPlays} plays`
-      console.log(`[sync] ${result.userId}: ${summary}`)
+      console.log(`[sync:${reason}] ${result.userId}: ${summary}`)
     }
   } catch (error) {
-    console.error('[sync] run failed', error)
+    console.error(`[sync:${reason}] run failed`, error)
   }
-})
+}
+
+const syncJob = Bun.cron(env.syncCron, () => runSync('cron'))
+
+// Catch up right away after a restart: Spotify only remembers the last 50 plays, so waiting for the
+// next scheduled run would widen the window in which listening can fall off the end.
+if (!env.demoUser) void runSync('startup')
 
 // Background work (enrichment, transfers) is fire-and-forget; log stray failures instead of exiting.
 process.on('unhandledRejection', (error) => console.error('[unhandled rejection]', error))

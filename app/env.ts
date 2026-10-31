@@ -43,7 +43,7 @@ export const env = {
   sessionSecret: secret.value,
   sessionSecretSource: secret.source,
   databasePath,
-  syncCron: optional('SYNC_CRON') ?? '*/30 * * * *',
+  syncCron: optional('SYNC_CRON') ?? '*/10 * * * *',
   /**
    * Only `bun run demo` sets this, as an in-process global before the app loads: every request is
    * authenticated as the seeded user. It deliberately can't be enabled through .env or the environment.

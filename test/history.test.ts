@@ -136,3 +136,17 @@ describe('ZIP export', () => {
     expect(() => readZip(zip)[0]!.read()).toThrow()
   })
 })
+
+test('a pending .restore database replaces the live one and drops stale WAL files', async () => {
+  let { applyPendingRestore } = await import('../app/lib/db.ts')
+  let dir = `${Bun.env.TMPDIR ?? '/tmp'}/restore-test-${crypto.randomUUID()}`
+  let file = `${dir}/insights.sqlite`
+  await Bun.write(file, 'old')
+  await Bun.write(`${file}-wal`, 'stale')
+  await Bun.write(`${file}.restore`, 'new')
+  expect(applyPendingRestore(file)).toBe(true)
+  expect(await Bun.file(file).text()).toBe('new')
+  expect(await Bun.file(`${file}.bak`).text()).toBe('old')
+  expect(await Bun.file(`${file}-wal`).exists()).toBe(false)
+  expect(applyPendingRestore(file)).toBe(false)
+})

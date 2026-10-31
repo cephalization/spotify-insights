@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { dirname } from 'node:path'
 
 import { env } from '../env.ts'
@@ -136,8 +136,26 @@ const migrations = [
 
 export type DB = Database
 
+/**
+ * Restore support: a database uploaded next to the live one as `<name>.restore` (e.g. with
+ * `railway volume files upload`) replaces it on the next start, before anything opens it. Stale WAL
+ * files are removed so they can't be replayed onto the restored copy. The old file is kept as `.bak`.
+ */
+export function applyPendingRestore(filename: string) {
+  let pending = `${filename}.restore`
+  if (!existsSync(pending)) return false
+  if (existsSync(filename)) renameSync(filename, `${filename}.bak`)
+  for (let suffix of ['-wal', '-shm']) rmSync(`${filename}${suffix}`, { force: true })
+  renameSync(pending, filename)
+  console.log(`Restored database from ${pending} (previous copy saved as ${filename}.bak)`)
+  return true
+}
+
 export function openDatabase(filename = env.databasePath): Database {
-  if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true })
+  if (filename !== ':memory:') {
+    mkdirSync(dirname(filename), { recursive: true })
+    applyPendingRestore(filename)
+  }
 
   let db = new Database(filename, { create: true, strict: true })
   db.run('PRAGMA journal_mode = WAL')

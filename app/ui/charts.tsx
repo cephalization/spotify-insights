@@ -207,7 +207,7 @@ export function RankList(
 
 export function StatCard(handle: Handle<{ label: string; value: string; detail?: string }>) {
   return () => (
-    <div class="card p-5">
+    <div class="card min-w-0 p-5">
       <p class="eyebrow">{handle.props.label}</p>
       <p class="mt-2 font-display text-3xl font-bold tracking-tight tabular-nums">{handle.props.value}</p>
       {handle.props.detail ? <p class="mt-1 text-xs text-ink-400">{handle.props.detail}</p> : null}

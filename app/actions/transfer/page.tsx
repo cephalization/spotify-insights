@@ -94,10 +94,10 @@ export function TransferPage(handle: Handle<TransferPageProps>) {
         ) : null}
 
         {/* data-rmx-document: downloads and job redirects are full document navigations. */}
-        <form method="get" action={routes.transfer.download.href()} data-rmx-document class="grid gap-4 lg:grid-cols-[1fr_22rem]">
-          <section class="card p-4 sm:p-5">
+        <form method="get" action={routes.transfer.download.href()} data-rmx-document class="grid gap-4 lg:grid-cols-[1fr_22rem] 2xl:grid-cols-[1fr_26rem]">
+          <section class="card min-w-0 p-4 sm:p-5">
             <h2 class="px-1 pb-3 font-semibold">1. Choose what to move</h2>
-            <div class="max-h-[34rem] space-y-1 overflow-y-auto pr-1">
+            <div class="max-h-[34rem] space-y-1 overflow-y-auto pr-1 2xl:grid 2xl:max-h-[44rem] 2xl:grid-cols-2 2xl:content-start 2xl:gap-1 2xl:space-y-0">
               {extraSource ? (
                 <SourceOption value={extraSource.value} label={extraSource.label} detail="From your Insights dashboard" icon="▤" checked />
               ) : null}
@@ -146,7 +146,7 @@ export function TransferPage(handle: Handle<TransferPageProps>) {
             ) : null}
           </section>
 
-          <div class="space-y-4">
+          <div class="min-w-0 space-y-4">
             <section class="card p-5">
               <h2 class="font-semibold">2a. Download a file</h2>
               <p class="mt-1 text-xs text-ink-400">Works with most transfer tools. CSV includes ISRCs.</p>
@@ -174,7 +174,7 @@ export function TransferPage(handle: Handle<TransferPageProps>) {
                       </div>
                       {!destination.configured ? (
                         <p class="mt-1 text-xs text-ink-500">
-                          Set <code>{destination.env}</code> in <code>.env</code> to enable (
+                          Set <code class="break-all">{destination.env}</code> in <code>.env</code> to enable (
                           <a href={destination.docs} target="_blank" rel="noreferrer" class="underline">
                             developer portal
                           </a>

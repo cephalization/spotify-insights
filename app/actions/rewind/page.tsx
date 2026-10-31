@@ -168,8 +168,8 @@ export function RewindPage(handle: Handle<{ user: User; years: YearSummary[]; re
           </div>
         </section>
 
-        {/* Number ones */}
-        <div class="mt-4 grid gap-4 md:grid-cols-2">
+        {/* Number ones, then the top fives; all four share a row on very wide screens. */}
+        <div class="mt-4 grid gap-4 md:grid-cols-2 3xl:grid-cols-4">
           {topSong ? (
             <section class="card flex items-center gap-6 p-6">
               <Cover src={topSong.imageUrl} class="w-32 sm:w-40" />
@@ -201,15 +201,12 @@ export function RewindPage(handle: Handle<{ user: User; years: YearSummary[]; re
               </div>
             </section>
           ) : null}
-        </div>
-
-        <div class="mt-4 grid gap-4 lg:grid-cols-2">
           <Ranked title="Top songs" items={topTracks} linkArtist={() => null} />
           <Ranked title="Top artists" items={topArtists} round linkArtist={(item) => artistHref(item.name)} />
         </div>
 
         {/* Moments */}
-        <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 3xl:grid-cols-[repeat(auto-fit,minmax(16rem,1fr))]">
           {biggestDay ? (
             <Fact
               tone="brand"
@@ -295,7 +292,7 @@ export function RewindPage(handle: Handle<{ user: User; years: YearSummary[]; re
         {topAlbums.length ? (
           <section class="card mt-4 p-6">
             <h2 class="eyebrow mb-4">Albums on rotation</h2>
-            <div class="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-5">
+            <div class="grid grid-cols-2 gap-5 sm:grid-cols-3 lg:grid-cols-5 2xl:gap-8">
               {topAlbums.map((album) => (
                 <div key={album.key}>
                   <Cover src={album.imageUrl} class="w-full" />

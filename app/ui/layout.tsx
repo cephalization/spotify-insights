@@ -28,6 +28,9 @@ export function Logo() {
   )
 }
 
+/** Page width: grows on large monitors instead of leaving wide empty margins. */
+const CONTAINER = 'mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 2xl:max-w-[100rem] 3xl:max-w-[140rem] 3xl:px-12'
+
 export function AppShell(
   handle: Handle<{ user: User; section: Section; title: string; children?: RemixNode; actions?: RemixNode }>,
 ) {
@@ -35,64 +38,69 @@ export function AppShell(
     let { user, section, title, children, actions } = handle.props
     return (
       <Document title={title}>
-        <div class="mx-auto flex min-h-dvh max-w-7xl flex-col px-4 sm:px-6 lg:px-8">
-          <header class="sticky top-0 z-20 -mx-4 flex items-center gap-6 border-b border-white/5 bg-ink-950/70 px-4 py-3 backdrop-blur-xl sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
-            <a href={routes.dashboard.index.href()} aria-label="Insights home">
-              <Logo />
-            </a>
-            <nav class="hidden items-center gap-1 md:flex" aria-label="Main">
+        <div class="flex min-h-dvh flex-col">
+          {/* Full-bleed bar; its contents line up with the page container. */}
+          <header class="sticky top-0 z-20 border-b border-white/5 bg-ink-950/70 backdrop-blur-xl">
+            <div class={`${CONTAINER} flex items-center gap-6 py-3`}>
+              <a href={routes.dashboard.index.href()} aria-label="Insights home">
+                <Logo />
+              </a>
+              <nav class="hidden items-center gap-1 lg:flex" aria-label="Main">
+                {NAV.map((item) => (
+                  <a
+                    key={item.section}
+                    href={item.href}
+                    class="chip"
+                    aria-current={item.section === section ? 'page' : undefined}
+                  >
+                    {item.label}
+                  </a>
+                ))}
+              </nav>
+              <div class="ml-auto flex items-center gap-3">
+                {user.imageUrl ? (
+                  <img src={user.imageUrl} alt="" class="size-8 rounded-full object-cover ring-2 ring-white/10" />
+                ) : (
+                  <span class="grid size-8 place-items-center rounded-full bg-ink-800 text-sm font-semibold">
+                    {user.displayName.slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+                <span class="hidden text-sm text-ink-200 xl:block">{user.displayName}</span>
+                <form method="post" action={routes.auth.logout.href()}>
+                  <button type="submit" class="text-sm text-ink-400 hover:text-ink-50">
+                    Log out
+                  </button>
+                </form>
+              </div>
+            </div>
+          </header>
+
+          <div class={`${CONTAINER} flex w-full flex-1 flex-col`}>
+            <nav class="-mx-1 flex gap-1 overflow-x-auto py-3 lg:hidden" aria-label="Main">
               {NAV.map((item) => (
                 <a
                   key={item.section}
                   href={item.href}
-                  class="chip"
+                  class="chip shrink-0"
                   aria-current={item.section === section ? 'page' : undefined}
                 >
                   {item.label}
                 </a>
               ))}
             </nav>
-            <div class="ml-auto flex items-center gap-3">
-              {user.imageUrl ? (
-                <img src={user.imageUrl} alt="" class="size-8 rounded-full object-cover ring-2 ring-white/10" />
-              ) : (
-                <span class="grid size-8 place-items-center rounded-full bg-ink-800 text-sm font-semibold">
-                  {user.displayName.slice(0, 1).toUpperCase()}
-                </span>
-              )}
-              <span class="hidden text-sm text-ink-200 sm:block">{user.displayName}</span>
-              <form method="post" action={routes.auth.logout.href()}>
-                <button type="submit" class="text-sm text-ink-400 hover:text-ink-50">
-                  Log out
-                </button>
-              </form>
-            </div>
-          </header>
 
-          <nav class="-mx-1 flex gap-1 overflow-x-auto py-3 md:hidden" aria-label="Main">
-            {NAV.map((item) => (
-              <a
-                key={item.section}
-                href={item.href}
-                class="chip shrink-0"
-                aria-current={item.section === section ? 'page' : undefined}
-              >
-                {item.label}
-              </a>
-            ))}
-          </nav>
+            <main class="flex-1 py-8">
+              <div class="mb-8 flex flex-wrap items-end justify-between gap-4">
+                <h1 class="font-display text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
+                {actions}
+              </div>
+              {children}
+            </main>
 
-          <main class="flex-1 py-8">
-            <div class="mb-8 flex flex-wrap items-end justify-between gap-4">
-              <h1 class="font-display text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
-              {actions}
-            </div>
-            {children}
-          </main>
-
-          <footer class="border-t border-white/5 py-6 text-xs text-ink-500">
-            Your data stays on this machine in SQLite. Built with Bun and Remix 3.
-          </footer>
+            <footer class="border-t border-white/5 py-6 text-xs text-ink-500">
+              Your listening data lives in this app's own SQLite database, not with a third party. Built with Bun and Remix 3.
+            </footer>
+          </div>
         </div>
       </Document>
     )

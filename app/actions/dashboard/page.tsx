@@ -34,7 +34,7 @@ function artistHref(item: TopItem) {
 
 function Panel(handle: Handle<{ title: string; description?: string; action?: RemixNode; children?: RemixNode; class?: string }>) {
   return () => (
-    <section class={`card p-5 sm:p-6 ${handle.props.class ?? ''}`}>
+    <section class={`card min-w-0 p-5 sm:p-6 ${handle.props.class ?? ''}`}>
       <div class="mb-4 flex items-start justify-between gap-4">
         <div>
           <h2 class="font-semibold">{handle.props.title}</h2>
@@ -123,11 +123,19 @@ export function DashboardPage(handle: Handle<DashboardProps>) {
           />
         </div>
 
-        <Panel title="Listening over time" description={`Minutes per ${range.bucket}`} class="mt-4">
-          <TimelineChart points={timeline} bucket={range.bucket} />
-        </Panel>
+        {/* Wide screens: the timeline and heatmap share a row. */}
+        <div class="mt-4 grid gap-4 2xl:grid-cols-[3fr_2fr]">
+          <Panel title="Listening over time" description={`Minutes per ${range.bucket}`}>
+            <TimelineChart points={timeline} bucket={range.bucket} />
+          </Panel>
+          <Panel title="When you listen" description="Listening time by weekday and hour" class="flex flex-col">
+            <div class="grid min-w-0 flex-1 content-center">
+              <Heatmap grid={heatmap} />
+            </div>
+          </Panel>
+        </div>
 
-        <div class="mt-4 grid gap-4 lg:grid-cols-2">
+        <div class="mt-4 grid gap-4 lg:grid-cols-2 3xl:grid-cols-4">
           <Panel
             title="Top tracks"
             action={
@@ -157,9 +165,6 @@ export function DashboardPage(handle: Handle<DashboardProps>) {
           </Panel>
         </div>
 
-        <Panel title="When you listen" description="Listening time by weekday and hour" class="mt-4">
-          <Heatmap grid={heatmap} />
-        </Panel>
 
         <p class="mt-6 text-xs text-ink-500">
           Data covers {coverage.first ? formatDate(coverage.first) : '—'} to {coverage.last ? formatDate(coverage.last) : '—'}:{' '}

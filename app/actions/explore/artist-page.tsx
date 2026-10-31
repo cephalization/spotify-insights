@@ -66,11 +66,11 @@ export function ArtistPage(handle: Handle<{ user: User; artist: ArtistProfile }>
         ) : null}
 
         <div class="mt-4 grid gap-4 lg:grid-cols-2">
-          <section class="card p-6">
+          <section class="card min-w-0 p-6">
             <h2 class="mb-2 font-semibold">Most played</h2>
             <RankList items={artist.topTracks} sort="plays" limit={15} />
           </section>
-          <section class="card self-start p-6">
+          <section class="card min-w-0 self-start p-6">
             <h2 class="mb-2 font-semibold">Albums</h2>
             <RankList items={artist.topAlbums} sort="plays" />
           </section>

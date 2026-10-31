@@ -58,8 +58,8 @@ export function SpotifyTopPage(
 
         <section class="mb-10">
           <h2 class="mb-4 font-semibold">Top artists</h2>
-          <ol class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-            {artists.slice(0, 18).map((artist, index) => (
+          <ol class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 2xl:grid-cols-8">
+            {artists.slice(0, 24).map((artist, index) => (
               <li key={artist.id} class="group animate-rise" style={{ animationDelay: `${index * 20}ms` }}>
                 <a href={`https://open.spotify.com/artist/${artist.id}`} target="_blank" rel="noreferrer" class="block">
                   <div class="relative aspect-square overflow-hidden rounded-full bg-ink-800 ring-1 ring-white/10">
@@ -83,7 +83,7 @@ export function SpotifyTopPage(
 
         <section>
           <h2 class="mb-4 font-semibold">Top tracks</h2>
-          <ol class="card divide-y divide-white/5 px-2">
+          <ol class="card divide-y divide-white/5 px-2 2xl:grid 2xl:grid-cols-2 2xl:gap-x-8 2xl:divide-y-0 2xl:px-4">
             {tracks.map((track, index) => (
               <li key={track.id} class="flex items-center gap-3 px-2 py-2.5">
                 <span class="w-6 text-right text-sm font-semibold text-ink-500 tabular-nums">{index + 1}</span>

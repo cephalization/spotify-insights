@@ -10,6 +10,8 @@ bun run setup     # checks your Spotify (and optionally Apple Music) credentials
 bun run dev       # http://127.0.0.1:44100
 ```
 
+To use it from your phone or other computers, run `bun run lan` first. It serves HTTPS on your LAN IP with a generated certificate, because Spotify only allows plain-http redirect URIs for 127.0.0.1.
+
 You can skip setup at first: `bun run dev` boots into a setup checklist. To see the UI with generated data, run `bun run demo`.
 
 | Insights | Rewind |
@@ -116,6 +118,7 @@ test/                     bun test: parsing, stats, insights, enrichment, crypto
 bun run dev        # Tailwind watcher + bun --watch server
 bun run start      # production (minified CSS, fingerprinted assets)
 bun run demo       # generated data, no Spotify needed
+bun run lan        # HTTPS on your LAN IP (self-signed cert) so other devices can use it
 bun run import <zip|dir|json…>
 bun run sync       # one-off sync (usable from an OS scheduler)
 bun test

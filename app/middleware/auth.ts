@@ -5,7 +5,7 @@ import { redirect } from 'remix/response/redirect'
 import { createFsSessionStorage } from 'remix/session-storage/fs'
 import { createMemorySessionStorage } from 'remix/session-storage/memory'
 
-import { env, isProduction } from '../env.ts'
+import { env } from '../env.ts'
 import { getUser, type User } from '../lib/users.ts'
 import { routes } from '../routes.ts'
 
@@ -15,7 +15,7 @@ const sessionCookie = createCookie('__insights', {
   secrets: [env.sessionSecret],
   httpOnly: true,
   sameSite: 'lax',
-  secure: isProduction && env.appOrigin.startsWith('https:'),
+  secure: env.appOrigin.startsWith('https:'),
   path: '/',
   maxAge: 60 * 60 * 24 * 30,
 })

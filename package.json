@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "setup": "bun scripts/setup.ts",
+    "lan": "bun scripts/lan.ts",
     "dev": "bun run --parallel dev:css dev:server",
     "dev:server": "NODE_ENV=development bun --watch server.ts",
     "dev:css": "tailwindcss -i app/styles/app.css -o public/app.css --watch=always",

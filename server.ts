@@ -7,8 +7,9 @@ import { router } from './app/router.ts'
 recoverInterruptedJobs()
 
 const server = Bun.serve({
-  hostname: '127.0.0.1',
+  hostname: env.host,
   port: env.port,
+  tls: env.tls ? { cert: Bun.file(env.tls.certPath), key: Bun.file(env.tls.keyPath) } : undefined,
   // Static routes are matched by Bun natively before anything reaches the Remix router.
   routes: {
     '/healthz': new Response('ok'),
@@ -50,6 +51,7 @@ function printBanner() {
     [
       '',
       `  \x1b[1m♫ Spotify Insights\x1b[0m  ${env.appOrigin}${env.demoUser ? dim('  (demo mode)') : ''}`,
+      ...(env.host !== '127.0.0.1' && env.host !== 'localhost' ? [`  ${dim(`listening on ${env.host}:${env.port}${env.tls ? ' (HTTPS)' : ''} — reachable from your network`)}`] : []),
       '',
       `  ${mark(env.spotify)} Spotify app ${env.spotify ? '' : dim('— not configured, run `bun run setup`')}`,
       `  ${mark(env.appleMusic)} Apple Music ${dim('transfers')}`,

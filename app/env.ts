@@ -35,6 +35,10 @@ const secret = sessionSecret()
 export const env = {
   nodeEnv,
   port: Number(optional('PORT') ?? 44100),
+  /** Interface to bind. 127.0.0.1 keeps it on this machine; 0.0.0.0 exposes it to your network. */
+  host: optional('HOST') ?? '127.0.0.1',
+  /** Serve HTTPS directly from Bun.serve. Spotify requires HTTPS redirect URIs for anything but loopback. */
+  tls: optional('TLS_CERT_PATH') && optional('TLS_KEY_PATH') ? { certPath: optional('TLS_CERT_PATH')!, keyPath: optional('TLS_KEY_PATH')! } : undefined,
   appOrigin: optional('APP_ORIGIN') ?? 'http://127.0.0.1:44100',
   sessionSecret: secret.value,
   sessionSecretSource: secret.source,

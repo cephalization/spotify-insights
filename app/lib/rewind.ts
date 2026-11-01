@@ -21,12 +21,12 @@ export interface Rewind {
   topArtists: TopItem[]
   topAlbums: TopItem[]
   discoveries: { count: number; top: { name: string; plays: number; ms: number; firstDay: string; imageUrl: string | null }[] }
-  biggestDay: { day: string; ms: number; plays: number; topTrack: string | null; topArtist: string | null } | null
-  onRepeat: { day: string; track: string; artist: string; plays: number } | null
+  biggestDay: { day: string; ms: number; plays: number; topTrack: string | null; topTrackUri: string | null; topArtist: string | null } | null
+  onRepeat: { day: string; track: string; artist: string; uri: string | null; plays: number } | null
   longestStreak: { days: number; start: string; end: string } | null
   months: { month: string; ms: number; topArtist: string | null }[]
   peakHour: number | null
-  mostSkipped: { track: string; artist: string; skipRate: number; plays: number } | null
+  mostSkipped: { track: string; artist: string; uri: string | null; skipRate: number; plays: number } | null
   badges: { title: string; detail: string }[]
 }
 
@@ -95,16 +95,16 @@ function computeRewind(userId: string, year: number): Rewind | null {
 
   let biggestDayTop = biggestDay
     ? db
-        .query<{ track: string; artist: string }, [string, string]>(
-          `SELECT track_name AS track, artist_name AS artist FROM plays
+        .query<{ track: string; artist: string; uri: string | null }, [string, string]>(
+          `SELECT track_name AS track, artist_name AS artist, max(track_uri) AS uri FROM plays
            WHERE user_id = ? AND local_day = ? GROUP BY track_name, artist_name ORDER BY sum(ms_played) DESC LIMIT 1`,
         )
         .get(userId, biggestDay.day)
     : null
 
   let onRepeat = db
-    .query<{ day: string; track: string; artist: string; plays: number }, typeof params>(
-      `SELECT local_day AS day, track_name AS track, artist_name AS artist, count(*) AS plays
+    .query<{ day: string; track: string; artist: string; uri: string | null; plays: number }, typeof params>(
+      `SELECT local_day AS day, track_name AS track, artist_name AS artist, max(track_uri) AS uri, count(*) AS plays
        FROM plays p WHERE ${WHERE} AND ms_played >= ${MIN_STREAM_MS}
        GROUP BY local_day, track_name, artist_name ORDER BY plays DESC LIMIT 1`,
     )
@@ -130,8 +130,8 @@ function computeRewind(userId: string, year: number): Rewind | null {
     .all(params)
 
   let mostSkipped = db
-    .query<{ track: string; artist: string; skipRate: number; plays: number }, typeof params>(
-      `SELECT track_name AS track, artist_name AS artist, avg(skipped) AS skipRate, count(*) AS plays
+    .query<{ track: string; artist: string; uri: string | null; skipRate: number; plays: number }, typeof params>(
+      `SELECT track_name AS track, artist_name AS artist, max(track_uri) AS uri, avg(skipped) AS skipRate, count(*) AS plays
        FROM plays p WHERE ${WHERE} AND skipped IS NOT NULL
        GROUP BY track_name, artist_name HAVING plays >= 8
        ORDER BY skipRate DESC, plays DESC LIMIT 1`,
@@ -155,7 +155,7 @@ function computeRewind(userId: string, year: number): Rewind | null {
       top: discoveryRows.map(({ total: _total, ...row }) => row),
     },
     biggestDay: biggestDay
-      ? { ...biggestDay, topTrack: biggestDayTop?.track ?? null, topArtist: biggestDayTop?.artist ?? null }
+      ? { ...biggestDay, topTrack: biggestDayTop?.track ?? null, topTrackUri: biggestDayTop?.uri ?? null, topArtist: biggestDayTop?.artist ?? null }
       : null,
     onRepeat: onRepeat && onRepeat.plays >= 3 ? onRepeat : null,
     longestStreak: longestStreak(days),

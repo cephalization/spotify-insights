@@ -50,7 +50,7 @@ export default createController(routes.transfer, {
           connections={listConnections(user.id)}
           destinations={Object.entries(DESTINATION_INFO).map(([id, info]) => {
             let destination = getDestination(id)
-            return { id, name: info.name, env: info.env, docs: info.docs, configured: Boolean(destination), notes: destination?.notes ?? '' }
+            return { id, name: info.name, configured: Boolean(destination), notes: destination?.notes ?? '' }
           })}
           formats={Object.entries(FILE_FORMATS).map(([id, format]) => ({ id, label: format.label }))}
           jobs={listJobs(user.id)}
@@ -107,6 +107,11 @@ export default createController(routes.transfer, {
       let user = context.auth.identity
       let job = getJob(user.id, Number(context.params.jobId))
       if (!job) return new Response('Transfer not found', { status: 404 })
+      // Back from reconnecting Spotify: restart once, then drop the param so a reload can't restart it again.
+      if (context.url.searchParams.has('resume')) {
+        resumeTransfer(user.id, job.id)
+        return redirect(routes.transfer.job.href({ jobId: String(job.id) }))
+      }
       return context.render(<JobPage user={user} job={job} items={getJobItems(job.id)} />)
     },
 
@@ -131,6 +136,7 @@ export default createController(routes.transfer, {
           headers: { 'Cache-Control': 'no-store' },
         })
       }
+      if (destination.connect.kind !== 'oauth') return new Response('Nothing to connect', { status: 404 })
       return startExternalAuth(destination.connect.provider, context, {
         transactionKey: `oauth:${destination.id}`,
         returnTo: routes.transfer.index.href(),

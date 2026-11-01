@@ -4,8 +4,10 @@ import type { ForgottenTrack, OnThisDayYear } from '../../lib/rediscover.ts'
 import { encodeSource } from '../../lib/transfer/sources.ts'
 import type { User } from '../../lib/users.ts'
 import { routes } from '../../routes.ts'
-import { formatDate, formatNumber, formatRelative, spotifyUrl } from '../../ui/format.ts'
+import { formatDate, formatNumber, formatRelative } from '../../ui/format.ts'
+import { CreatePlaylistButton } from '../../ui/create-playlist.tsx'
 import { AppShell, EmptyState } from '../../ui/layout.tsx'
+import { SpotifyLink } from '../../ui/spotify-link.tsx'
 
 function Art(handle: Handle<{ src: string | null; class?: string }>) {
   return () =>
@@ -29,9 +31,12 @@ export function RediscoverPage(handle: Handle<{ user: User; forgotten: Forgotten
         title="Rediscover"
         actions={
           forgotten.length ? (
-            <a href={`${routes.transfer.index.href()}?source=${encodeURIComponent(source)}`} class="btn-primary">
-              Send Forgotten Favorites to a playlist →
-            </a>
+            <div class="flex flex-wrap items-center gap-3">
+              <a href={`${routes.transfer.index.href()}?source=${encodeURIComponent(source)}`} class="text-sm text-ink-400 hover:text-ink-50 hover:underline">
+                Download or transfer
+              </a>
+              <CreatePlaylistButton source={source} label="Create Forgotten Favorites playlist" />
+            </div>
           ) : null
         }
       >
@@ -50,18 +55,17 @@ export function RediscoverPage(handle: Handle<{ user: User; forgotten: Forgotten
             ) : (
               <ol class="divide-y divide-white/5">
                 {forgotten.map((track, index) => {
-                  let url = spotifyUrl(track.uri)
                   return (
                     <li key={track.key} class="flex items-center gap-3 py-2.5 animate-rise" style={{ animationDelay: `${Math.min(index, 20) * 25}ms` }}>
                       <Art src={track.imageUrl} class="size-11 shrink-0" />
                       <div class="min-w-0 flex-1">
-                        {url ? (
-                          <a href={url} target="_blank" rel="noreferrer" class="block truncate text-sm font-medium hover:text-brand-300">
-                            {track.name}
-                          </a>
-                        ) : (
-                          <p class="truncate text-sm font-medium">{track.name}</p>
-                        )}
+                        <SpotifyLink
+                          uri={track.uri}
+                          query={`${track.name} ${track.artist}`}
+                          class="block truncate text-sm font-medium hover:text-brand-300 hover:underline"
+                        >
+                          {track.name}
+                        </SpotifyLink>
                         <a href={routes.explore.artist.href({ name: track.artist })} class="block truncate text-xs text-ink-400 hover:text-ink-50">
                           {track.artist}
                         </a>
@@ -100,9 +104,17 @@ export function RediscoverPage(handle: Handle<{ user: User; forgotten: Forgotten
                         <li key={`${track.name}-${track.artist}`} class="flex items-center gap-2.5">
                           <Art src={track.imageUrl} class="size-8 shrink-0" />
                           <div class="min-w-0 text-sm">
-                            <p class="truncate">{track.name}</p>
+                            <SpotifyLink
+                              uri={track.uri}
+                              query={`${track.name} ${track.artist}`}
+                              class="block truncate hover:text-brand-300 hover:underline"
+                            >
+                              {track.name}
+                            </SpotifyLink>
                             <p class="truncate text-xs text-ink-500">
-                              {track.artist}
+                              <a href={routes.explore.artist.href({ name: track.artist })} class="hover:text-ink-50 hover:underline">
+                                {track.artist}
+                              </a>
                               {track.plays > 1 ? ` · ${track.plays}×` : ''}
                             </p>
                           </div>

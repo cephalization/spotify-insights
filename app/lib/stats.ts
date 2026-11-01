@@ -25,6 +25,8 @@ export interface TopItem {
   subtitle: string | null
   imageUrl: string | null
   uri: string | null
+  /** Spotify URI of what the subtitle names, when it's a linkable item such as an album. */
+  subtitleUri?: string | null
   plays: number
   ms: number
 }

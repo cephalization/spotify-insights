@@ -26,7 +26,8 @@ You can skip setup at first: `bun run dev` boots into a setup checklist. To see 
 - **Rewind**: a year in review for every year in your history. Minutes, song and artist of the year, biggest day, songs on repeat, longest streak, artists you discovered, a month-by-month leader, listening badges, and a one-click "top 100 of the year" playlist.
 - **Rediscover**: forgotten favorites (songs you played a lot that have gone quiet for 6+ months), which you can send straight to a playlist, plus *On this day* across past years.
 - **Artist pages**: lifetime rank, first song you heard, your history with them over time, and top tracks and albums.
-- **Transfer**: Liked Songs, your playlists, top tracks for any range, a year's top 100, or Forgotten Favorites. Download as CSV, JSON or XSPF, or send to Apple Music, TIDAL or YouTube Music. Matching uses ISRC first.
+- **Playlists**: one click creates a private Spotify playlist from your top tracks for any range, a year's top 100, or Forgotten Favorites. The Playlists page also handles Liked Songs and your own playlists, CSV, JSON and XSPF downloads, and transfers to Apple Music, TIDAL or YouTube Music.
+- **Links everywhere**: song and album titles open on Spotify, falling back to a Spotify search for plays without an ID. Artist names open their page here.
 - **Data & Sync**: import the privacy export (ZIP or JSON), keep up to date via `Bun.cron`, and watch artwork and artist photos fill in.
 
 ## Why it works this way (the 2026 Spotify API)
@@ -47,7 +48,7 @@ Spotify's Web API has narrowed a lot. This app is designed around what's still a
 2. Add the redirect URI `http://127.0.0.1:44100/auth/spotify/callback`.
 3. Run `bun run setup`, or copy `.env.example` to `.env` and fill it in.
 
-Scopes requested (read-only): `user-read-recently-played user-top-read user-library-read playlist-read-private playlist-read-collaborative`.
+Scopes requested: `user-read-recently-played user-top-read user-library-read playlist-read-private playlist-read-collaborative playlist-modify-private`. The only write is creating private playlists when you ask, so accounts connected before that feature are asked to reconnect the first time they create one.
 
 ## Getting your full history
 

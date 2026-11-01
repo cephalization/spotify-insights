@@ -6,7 +6,9 @@ import { encodeSource } from '../../lib/transfer/sources.ts'
 import type { User } from '../../lib/users.ts'
 import { routes } from '../../routes.ts'
 import { formatDuration, formatMinutes, formatNumber } from '../../ui/format.ts'
+import { CreatePlaylistButton } from '../../ui/create-playlist.tsx'
 import { AppShell, EmptyState } from '../../ui/layout.tsx'
+import { SpotifyLink } from '../../ui/spotify-link.tsx'
 
 const artistHref = (name: string) => routes.explore.artist.href({ name })
 
@@ -49,13 +51,13 @@ function Cover(handle: Handle<{ src: string | null; round?: boolean; class?: str
   }
 }
 
-function Ranked(handle: Handle<{ title: string; items: TopItem[]; round?: boolean; linkArtist: (item: TopItem) => string | null }>) {
+function Ranked(handle: Handle<{ title: string; items: TopItem[]; round?: boolean; href?: (item: TopItem) => string }>) {
   return () => (
     <section class="card p-6">
       <h2 class="eyebrow mb-4">{handle.props.title}</h2>
       <ol class="space-y-3">
         {handle.props.items.map((item, index) => {
-          let href = handle.props.linkArtist(item)
+          let href = handle.props.href?.(item)
           return (
             <li key={item.key} class="flex items-center gap-4 animate-rise" style={{ animationDelay: `${index * 60}ms` }}>
               <span class={`w-7 text-right font-display text-2xl font-black tabular-nums ${index === 0 ? 'text-brand-400' : 'text-ink-500'}`}>
@@ -68,10 +70,23 @@ function Ranked(handle: Handle<{ title: string; items: TopItem[]; round?: boolea
                     {item.name}
                   </a>
                 ) : (
-                  <p class="truncate font-semibold">{item.name}</p>
+                  <SpotifyLink
+                    uri={item.uri}
+                    query={`${item.name} ${item.subtitle ?? ''}`}
+                    class="block truncate font-semibold hover:text-brand-300"
+                  >
+                    {item.name}
+                  </SpotifyLink>
                 )}
                 <p class="truncate text-xs text-ink-400">
-                  {item.subtitle && !handle.props.round ? `${item.subtitle} · ` : ''}
+                  {item.subtitle && !handle.props.round ? (
+                    <>
+                      <a href={artistHref(item.subtitle)} class="hover:text-ink-50 hover:underline">
+                        {item.subtitle}
+                      </a>
+                      {' · '}
+                    </>
+                  ) : null}
                   {formatNumber(item.plays)} plays · {formatDuration(item.ms)}
                 </p>
               </div>
@@ -123,7 +138,14 @@ export function RewindPage(handle: Handle<{ user: User; years: YearSummary[]; re
     let maxMonth = Math.max(1, ...months.map((month) => month.ms))
     let topSong = topTracks[0]
     let topArtist = topArtists[0]
-    let playlistSource = encodeSource({ kind: 'top', range: 'custom', from: rewind.range.fromDate, to: rewind.range.toDate, limit: 100 })
+    let playlistSource = encodeSource({
+      kind: 'top',
+      range: 'custom',
+      from: rewind.range.fromDate,
+      to: rewind.range.toDate,
+      limit: 100,
+      title: `My Top 100 of ${year}`,
+    })
     let partialYear = rewind.range.toDate > Temporal.Now.plainDateISO().toString()
 
     return (
@@ -162,9 +184,12 @@ export function RewindPage(handle: Handle<{ user: User; years: YearSummary[]; re
                 </ul>
               ) : null}
             </div>
-            <a href={`${routes.transfer.index.href()}?source=${encodeURIComponent(playlistSource)}`} class="btn-primary self-end px-5 py-3">
-              Make a playlist of your top 100 →
-            </a>
+            <div class="flex flex-col items-start gap-2 self-end lg:items-end">
+              <CreatePlaylistButton source={playlistSource} label={`Create your ${year} top 100 playlist`} buttonClass="btn-primary px-5 py-3" />
+              <a href={`${routes.transfer.index.href()}?source=${encodeURIComponent(playlistSource)}`} class="text-xs text-ink-200 hover:underline">
+                Download or transfer instead
+              </a>
+            </div>
           </div>
         </section>
 
@@ -175,7 +200,13 @@ export function RewindPage(handle: Handle<{ user: User; years: YearSummary[]; re
               <Cover src={topSong.imageUrl} class="w-32 sm:w-40" />
               <div class="min-w-0">
                 <p class="eyebrow text-brand-400">Song of the year</p>
-                <p class="mt-2 text-2xl font-bold tracking-tight text-balance">{topSong.name}</p>
+                <SpotifyLink
+                  uri={topSong.uri}
+                  query={`${topSong.name} ${topSong.subtitle ?? ''}`}
+                  class="mt-2 block text-2xl font-bold tracking-tight text-balance hover:text-brand-300"
+                >
+                  {topSong.name}
+                </SpotifyLink>
                 {topSong.subtitle ? (
                   <a href={artistHref(topSong.subtitle)} class="text-ink-400 hover:text-ink-50">
                     {topSong.subtitle}
@@ -201,8 +232,8 @@ export function RewindPage(handle: Handle<{ user: User; years: YearSummary[]; re
               </div>
             </section>
           ) : null}
-          <Ranked title="Top songs" items={topTracks} linkArtist={() => null} />
-          <Ranked title="Top artists" items={topArtists} round linkArtist={(item) => artistHref(item.name)} />
+          <Ranked title="Top songs" items={topTracks} />
+          <Ranked title="Top artists" items={topArtists} round href={(item) => artistHref(item.name)} />
         </div>
 
         {/* Moments */}
@@ -215,7 +246,20 @@ export function RewindPage(handle: Handle<{ user: User; years: YearSummary[]; re
               detail={
                 <>
                   {formatDuration(biggestDay.ms)} of music
-                  {biggestDay.topTrack ? `, mostly “${biggestDay.topTrack}” by ${biggestDay.topArtist}` : ''}
+                  {biggestDay.topTrack ? (
+                    <>
+                      , mostly “
+                      <SpotifyLink uri={biggestDay.topTrackUri} query={`${biggestDay.topTrack} ${biggestDay.topArtist ?? ''}`} class="underline decoration-white/30 hover:text-brand-300">
+                        {biggestDay.topTrack}
+                      </SpotifyLink>
+                      ” by{' '}
+                      {biggestDay.topArtist ? (
+                        <a href={artistHref(biggestDay.topArtist)} class="hover:text-ink-50 hover:underline">
+                          {biggestDay.topArtist}
+                        </a>
+                      ) : null}
+                    </>
+                  ) : null}
                 </>
               }
             />
@@ -224,8 +268,23 @@ export function RewindPage(handle: Handle<{ user: User; years: YearSummary[]; re
             <Fact
               tone="accent"
               label="On repeat"
-              value={`“${onRepeat.track}” ${onRepeat.plays}× in one day`}
-              detail={`${onRepeat.artist} · ${formatDay(onRepeat.day)}`}
+              value={
+                <>
+                  “
+                  <SpotifyLink uri={onRepeat.uri} query={`${onRepeat.track} ${onRepeat.artist}`} class="hover:text-brand-300">
+                    {onRepeat.track}
+                  </SpotifyLink>
+                  ” {onRepeat.plays}× in one day
+                </>
+              }
+              detail={
+                <>
+                  <a href={artistHref(onRepeat.artist)} class="hover:text-ink-50 hover:underline">
+                    {onRepeat.artist}
+                  </a>{' '}
+                  · {formatDay(onRepeat.day)}
+                </>
+              }
             />
           ) : null}
           {longestStreak ? (
@@ -244,7 +303,15 @@ export function RewindPage(handle: Handle<{ user: User; years: YearSummary[]; re
           {mostSkipped ? (
             <Fact
               label="Love–hate"
-              value={`“${mostSkipped.track}”`}
+              value={
+                <>
+                  “
+                  <SpotifyLink uri={mostSkipped.uri} query={`${mostSkipped.track} ${mostSkipped.artist}`} class="hover:text-brand-300">
+                    {mostSkipped.track}
+                  </SpotifyLink>
+                  ”
+                </>
+              }
               detail={`Skipped ${Math.round(mostSkipped.skipRate * 100)}% of ${mostSkipped.plays} plays, yet you kept coming back`}
             />
           ) : null}
@@ -266,7 +333,11 @@ export function RewindPage(handle: Handle<{ user: User; years: YearSummary[]; re
                   </div>
                   <span class="text-xs font-semibold text-ink-200">{label}</span>
                   <span class="hidden h-8 w-full text-center text-[10px] leading-tight text-ink-500 [writing-mode:horizontal-tb] sm:line-clamp-2">
-                    {month.topArtist ?? ''}
+                    {month.topArtist ? (
+                      <a href={artistHref(month.topArtist)} class="hover:text-ink-50 hover:underline">
+                        {month.topArtist}
+                      </a>
+                    ) : null}
                   </span>
                 </div>
               )
@@ -296,9 +367,20 @@ export function RewindPage(handle: Handle<{ user: User; years: YearSummary[]; re
               {topAlbums.map((album) => (
                 <div key={album.key}>
                   <Cover src={album.imageUrl} class="w-full" />
-                  <p class="mt-3 truncate text-sm font-semibold">{album.name}</p>
+                  <SpotifyLink
+                    uri={album.uri}
+                    query={`${album.name} ${album.subtitle ?? ''}`}
+                    class="mt-3 block truncate text-sm font-semibold hover:text-brand-300"
+                  >
+                    {album.name}
+                  </SpotifyLink>
                   <p class="truncate text-xs text-ink-400">
-                    {album.subtitle} · {formatNumber(album.plays)} plays
+                    {album.subtitle ? (
+                      <a href={artistHref(album.subtitle)} class="hover:text-ink-50 hover:underline">
+                        {album.subtitle}
+                      </a>
+                    ) : null}{' '}
+                    · {formatNumber(album.plays)} plays
                   </p>
                 </div>
               ))}

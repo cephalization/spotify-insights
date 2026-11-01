@@ -37,8 +37,10 @@ export function formatDate(ms: number) {
   return new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
-export function spotifyUrl(uri: string | null) {
-  if (!uri?.startsWith('spotify:')) return null
-  let [, type, id] = uri.split(':')
-  return `https://open.spotify.com/${type}/${id}`
+const LINKABLE_URI = /^spotify:(track|album|artist|playlist):([A-Za-z0-9]+)$/
+
+/** The item's Spotify page, or a Spotify search when there's no usable URI (e.g. basic-export plays). */
+export function spotifyHref(uri: string | null | undefined, query: string) {
+  let match = uri?.match(LINKABLE_URI)
+  return match ? `https://open.spotify.com/${match[1]}/${match[2]}` : `https://open.spotify.com/search/${encodeURIComponent(query)}`
 }

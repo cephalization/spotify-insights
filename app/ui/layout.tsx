@@ -12,7 +12,7 @@ const NAV: { section: Section; label: string; href: string }[] = [
   { section: 'rediscover', label: 'Rediscover', href: routes.explore.rediscover.href() },
   { section: 'spotify-top', label: "Spotify's Top", href: routes.dashboard.spotifyTop.href() },
   { section: 'data', label: 'Data & Sync', href: routes.data.index.href() },
-  { section: 'transfer', label: 'Transfer', href: routes.transfer.index.href() },
+  { section: 'transfer', label: 'Playlists', href: routes.transfer.index.href() },
 ]
 
 export function Logo() {

@@ -5,7 +5,7 @@ import type { PortableTrack } from './sources.ts'
 export interface MatchResult {
   id: string
   title: string
-  method: 'isrc' | 'search'
+  method: 'isrc' | 'search' | 'uri'
 }
 
 /** An authenticated session against a destination service, ready to match and write tracks. */
@@ -39,13 +39,18 @@ export interface MusicKitConnect {
   verifyUserToken(userToken: string): Promise<AccountInfo>
 }
 
+/** The signed-in user's own Spotify account: nothing extra to connect. */
+export interface AccountConnect {
+  kind: 'account'
+}
+
 export interface Destination {
   id: string
   name: string
   /** Shown on the transfer page so expectations are set before connecting. */
   notes: string
-  connect: OAuthConnect | MusicKitConnect
-  openSession(accessToken: string, meta: Record<string, string>): DestinationSession | Promise<DestinationSession>
+  connect: OAuthConnect | MusicKitConnect | AccountConnect
+  openSession(accessToken: string, meta: Record<string, string>, userId: string): DestinationSession | Promise<DestinationSession>
 }
 
 export class DestinationError extends Error {

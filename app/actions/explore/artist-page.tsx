@@ -4,13 +4,14 @@ import type { ArtistProfile } from '../../lib/artist.ts'
 import type { User } from '../../lib/users.ts'
 import { routes } from '../../routes.ts'
 import { RankList, StatCard, TimelineChart } from '../../ui/charts.tsx'
-import { formatDate, formatDuration, formatNumber, formatRelative, spotifyUrl } from '../../ui/format.ts'
+import { formatDate, formatDuration, formatNumber, formatRelative, spotifyHref } from '../../ui/format.ts'
 import { AppShell } from '../../ui/layout.tsx'
+import { SpotifyLink } from '../../ui/spotify-link.tsx'
 
 export function ArtistPage(handle: Handle<{ user: User; artist: ArtistProfile }>) {
   return () => {
     let { user, artist } = handle.props
-    let spotify = spotifyUrl(artist.uri)
+    let withArtist = (item: { name: string }) => `${item.name} ${artist.name}`
 
     return (
       <AppShell user={user} section="dashboard" title={artist.name}>
@@ -27,7 +28,11 @@ export function ArtistPage(handle: Handle<{ user: User; artist: ArtistProfile }>
             <div class="min-w-0 flex-1">
               <p class="eyebrow">#{artist.rank} all-time</p>
               <p class="mt-2 text-lg text-ink-200">
-                First played {formatDate(artist.firstPlayed)} with “{artist.firstTrack}” · last played {formatRelative(artist.lastPlayed)}
+                First played {formatDate(artist.firstPlayed)} with “
+                <SpotifyLink uri={artist.firstTrackUri} query={`${artist.firstTrack} ${artist.name}`} class="underline decoration-white/30 hover:text-brand-300">
+                  {artist.firstTrack}
+                </SpotifyLink>
+                ” · last played {formatRelative(artist.lastPlayed)}
               </p>
               {artist.genres.length ? (
                 <ul class="mt-3 flex flex-wrap gap-1.5">
@@ -38,11 +43,9 @@ export function ArtistPage(handle: Handle<{ user: User; artist: ArtistProfile }>
                   ))}
                 </ul>
               ) : null}
-              {spotify ? (
-                <a href={spotify} target="_blank" rel="noreferrer" class="btn-ghost mt-4">
-                  Open in Spotify ↗
-                </a>
-              ) : null}
+              <a href={spotifyHref(artist.uri, artist.name)} target="_blank" rel="noreferrer" class="btn-ghost mt-4">
+                Open in Spotify ↗
+              </a>
             </div>
           </div>
         </section>
@@ -68,11 +71,17 @@ export function ArtistPage(handle: Handle<{ user: User; artist: ArtistProfile }>
         <div class="mt-4 grid gap-4 lg:grid-cols-2">
           <section class="card min-w-0 p-6">
             <h2 class="mb-2 font-semibold">Most played</h2>
-            <RankList items={artist.topTracks} sort="plays" limit={15} />
+            <RankList
+              items={artist.topTracks}
+              sort="plays"
+              limit={15}
+              searchFor={withArtist}
+              subtitleHrefFor={(item) => (item.subtitle ? spotifyHref(item.subtitleUri, `${item.subtitle} ${artist.name}`) : null)}
+            />
           </section>
           <section class="card min-w-0 self-start p-6">
             <h2 class="mb-2 font-semibold">Albums</h2>
-            <RankList items={artist.topAlbums} sort="plays" />
+            <RankList items={artist.topAlbums} sort="plays" searchFor={withArtist} />
           </section>
         </div>
 

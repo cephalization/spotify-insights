@@ -7,12 +7,15 @@ import type { SpotifyUser } from './types.ts'
 const AUTHORIZE_URL = 'https://accounts.spotify.com/authorize'
 const TOKEN_URL = 'https://accounts.spotify.com/api/token'
 
+export const PLAYLIST_WRITE_SCOPE = 'playlist-modify-private'
+
 export const SPOTIFY_SCOPES = [
   'user-read-recently-played',
   'user-top-read',
   'user-library-read',
   'playlist-read-private',
   'playlist-read-collaborative',
+  PLAYLIST_WRITE_SCOPE,
 ]
 
 export { spotifyRedirectUri }

@@ -5,6 +5,7 @@ import type { SpotifyArtist, SpotifyTrack, TimeRange } from '../../lib/spotify/t
 import type { User } from '../../lib/users.ts'
 import { routes } from '../../routes.ts'
 import { AppShell, Notice } from '../../ui/layout.tsx'
+import { SpotifyLink } from '../../ui/spotify-link.tsx'
 
 export const TIME_RANGES: { value: TimeRange; label: string }[] = [
   { value: 'short_term', label: '~4 weeks' },
@@ -100,7 +101,18 @@ export function SpotifyTopPage(
                     {track.name}
                   </a>
                   <p class="truncate text-xs text-ink-400">
-                    {track.artists.map((artist) => artist.name).join(', ')} · {track.album.name}
+                    {track.artists.map((artist, artistIndex) => (
+                      <>
+                        {artistIndex > 0 ? ', ' : ''}
+                        <SpotifyLink uri={artist.uri} query={artist.name}>
+                          {artist.name}
+                        </SpotifyLink>
+                      </>
+                    ))}{' '}
+                    ·{' '}
+                    <SpotifyLink uri={track.album.uri} query={`${track.album.name} ${track.artists[0]?.name ?? ''}`}>
+                      {track.album.name}
+                    </SpotifyLink>
                   </p>
                 </div>
               </li>

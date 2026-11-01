@@ -2,7 +2,7 @@ import type { Handle } from 'remix/component'
 
 import { formatBucket, type Bucket } from '../lib/range.ts'
 import type { SortBy, TimelinePoint, TopItem } from '../lib/stats.ts'
-import { formatDuration, formatMinutes, formatNumber, spotifyUrl } from './format.ts'
+import { formatDuration, formatMinutes, formatNumber, spotifyHref } from './format.ts'
 
 // Charts are plain server-rendered SVG/HTML: no client JS, instant first paint, and they print fine.
 
@@ -127,11 +127,13 @@ export function RankList(
     hrefFor?: (item: TopItem) => string | null
     /** Link for the subtitle, e.g. the artist of a track. */
     subtitleHrefFor?: (item: TopItem) => string | null
+    /** Spotify search for items without a URI. Defaults to the name and subtitle. */
+    searchFor?: (item: TopItem) => string
     roundImages?: boolean
   }>,
 ) {
   return () => {
-    let { items, sort, empty, showImage = true, limit = 10, hrefFor, subtitleHrefFor, roundImages } = handle.props
+    let { items, sort, empty, showImage = true, limit = 10, hrefFor, subtitleHrefFor, searchFor, roundImages } = handle.props
     if (items.length === 0) {
       return <p class="py-8 text-center text-sm text-ink-500">{empty ?? 'Nothing here for this range yet.'}</p>
     }
@@ -143,7 +145,7 @@ export function RankList(
         {visible.map((item, index) => {
           let value = sort === 'plays' ? item.plays : item.ms
           let internal = hrefFor?.(item) ?? null
-          let url = internal ?? spotifyUrl(item.uri)
+          let url = internal ?? spotifyHref(item.uri, searchFor?.(item) ?? [item.name, item.subtitle].filter(Boolean).join(' '))
           let subtitleHref = subtitleHrefFor?.(item) ?? null
           return (
             <li key={item.key} class="group relative flex items-center gap-3 py-2.5 animate-rise" style={{ animationDelay: `${index * 25}ms` }}>
@@ -164,22 +166,23 @@ export function RankList(
               ) : null}
               <div class="min-w-0 flex-1">
                 <div class="flex items-baseline gap-2">
-                  {url ? (
-                    <a
-                      href={url}
-                      target={internal ? undefined : '_blank'}
-                      rel={internal ? undefined : 'noreferrer'}
-                      class="truncate text-sm font-medium hover:text-brand-300 hover:underline"
-                    >
-                      {item.name}
-                    </a>
-                  ) : (
-                    <span class="truncate text-sm font-medium">{item.name}</span>
-                  )}
+                  <a
+                    href={url}
+                    target={internal ? undefined : '_blank'}
+                    rel={internal ? undefined : 'noreferrer'}
+                    class="truncate text-sm font-medium hover:text-brand-300 hover:underline"
+                  >
+                    {item.name}
+                  </a>
                 </div>
                 {item.subtitle ? (
                   subtitleHref ? (
-                    <a href={subtitleHref} class="block truncate text-xs text-ink-400 hover:text-ink-50 hover:underline">
+                    <a
+                      href={subtitleHref}
+                      target={subtitleHref.startsWith('http') ? '_blank' : undefined}
+                      rel={subtitleHref.startsWith('http') ? 'noreferrer' : undefined}
+                      class="block truncate text-xs text-ink-400 hover:text-ink-50 hover:underline"
+                    >
                       {item.subtitle}
                     </a>
                   ) : (

@@ -11,7 +11,7 @@ import {
   type PortableTrack,
   type TransferSource,
 } from './sources.ts'
-import { DestinationError } from './types.ts'
+import { DestinationError, type DestinationSession } from './types.ts'
 
 // Transfers run in-process in the background: load the source tracks, match each on the destination
 // (persisting every result so the job page can show progress and a failed job can resume), then create
@@ -39,6 +39,7 @@ export interface TransferItem {
   isrc: string | null
   status: 'pending' | 'matched' | 'not_found' | 'error'
   matchMethod: string | null
+  spotifyUri: string | null
   destTitle: string | null
   error: string | null
 }
@@ -62,7 +63,8 @@ export function getJobItems(jobId: number): TransferItem[] {
   return db
     .query<TransferItem, [number]>(
       `SELECT position, track_name AS trackName, artist_name AS artistName, isrc, status,
-              match_method AS matchMethod, dest_title AS destTitle, error
+              match_method AS matchMethod, json_extract(track_json, '$.spotifyUri') AS spotifyUri,
+              dest_title AS destTitle, error
        FROM transfer_items WHERE job_id = ? ORDER BY position`,
     )
     .all(jobId)
@@ -151,16 +153,21 @@ const BATCH = 50
 async function runTransfer(userId: string, jobId: number, source: TransferSource, destinationId: string) {
   let destination = getDestination(destinationId)
   if (!destination) throw new Error(`${destinationId} is not configured`)
-  let connection = await getConnectionToken(
-    userId,
-    destination.id,
-    destination.connect.kind === 'oauth' ? destination.connect.provider : undefined,
-  )
+  let fail = (error: string) => updateJob(jobId, { status: 'failed', error })
+  let ownAccount = destination.connect.kind === 'account'
+  let connection = ownAccount
+    ? { accessToken: '', meta: {} }
+    : await getConnectionToken(userId, destination.id, destination.connect.kind === 'oauth' ? destination.connect.provider : undefined)
   if (!connection) throw new Error(`Connect ${destination.name} first`)
 
-  let session = await destination.openSession(connection.accessToken, connection.meta)
+  let session: DestinationSession
+  try {
+    session = await destination.openSession(connection.accessToken, connection.meta, userId)
+  } catch (error) {
+    if (error instanceof DestinationError) return fail(error.message)
+    throw error
+  }
   let spotify = createSpotifyClient(userId)
-  let fail = (error: string) => updateJob(jobId, { status: 'failed', error })
 
   // 1. Load the source once; a resumed job reuses its stored items.
   let { count } = db.query<{ count: number }, [number]>('SELECT count(*) AS count FROM transfer_items WHERE job_id = ?').get(jobId)!
@@ -207,10 +214,13 @@ async function runTransfer(userId: string, jobId: number, source: TransferSource
       : { name: item.trackName, artists: item.artistName.split(', '), album: null, isrc: item.isrc, durationMs: null, spotifyUri: null }
 
     // ISRC lookup is best effort: if Spotify is rate-limited, still try the destination's search.
-    try {
-      track = await ensureIsrc(track, spotify)
-    } catch (error) {
-      console.warn(`[transfer ${jobId}] ISRC lookup failed: ${(error as Error).message}`)
+    // A playlist on Spotify itself uses the track's URI, so it needn't spend a request on this.
+    if (!ownAccount) {
+      try {
+        track = await ensureIsrc(track, spotify)
+      } catch (error) {
+        console.warn(`[transfer ${jobId}] ISRC lookup failed: ${(error as Error).message}`)
+      }
     }
 
     try {
@@ -253,7 +263,7 @@ async function runTransfer(userId: string, jobId: number, source: TransferSource
     if (!playlistId) {
       let playlist = await session.createPlaylist(
         job.sourceName,
-        `Transferred from Spotify by spotify-insights on ${new Date().toLocaleDateString('en-US')}`,
+        `Created by Spotify Insights on ${new Date().toLocaleDateString('en-US', { dateStyle: 'medium' })}`,
       )
       playlistId = playlist.id
       updateJob(jobId, { playlist_id: playlist.id, playlist_url: playlist.url })

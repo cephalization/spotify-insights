@@ -1,12 +1,14 @@
 import type { Handle } from 'remix/component'
 
-import { DESTINATION_INFO, type DestinationId } from '../../lib/transfer/destinations.ts'
+import { destinationName } from '../../lib/transfer/destinations.ts'
 import type { TransferItem, TransferJob } from '../../lib/transfer/jobs.ts'
+import { RECONNECT_SPOTIFY, SPOTIFY_DESTINATION_ID } from '../../lib/transfer/spotify.ts'
 import type { User } from '../../lib/users.ts'
 import { routes } from '../../routes.ts'
 import { AppShell } from '../../ui/layout.tsx'
 import { JobProgress } from '../../ui/public/job-progress.tsx'
 import { PendingForm } from '../../ui/public/pending-form.tsx'
+import { SpotifyLink } from '../../ui/spotify-link.tsx'
 
 const STATUS_STYLES: Record<TransferItem['status'], string> = {
   pending: 'text-ink-500',
@@ -26,6 +28,8 @@ export function JobPage(handle: Handle<{ user: User; job: TransferJob; items: Tr
   return () => {
     let { user, job, items } = handle.props
     let missing = items.filter((item) => item.status === 'not_found' || item.status === 'error')
+    let onSpotify = job.destination === SPOTIFY_DESTINATION_ID
+    let needsReconnect = job.status === 'failed' && onSpotify && Boolean(job.error?.includes(RECONNECT_SPOTIFY))
 
     return (
       <AppShell
@@ -35,15 +39,15 @@ export function JobPage(handle: Handle<{ user: User; job: TransferJob; items: Tr
         actions={
           job.playlistUrl ? (
             <a href={job.playlistUrl} target="_blank" rel="noreferrer" class="btn-primary">
-              Open in {DESTINATION_INFO[job.destination as DestinationId]?.name ?? job.destination} ↗
+              Open in {destinationName(job.destination)} ↗
             </a>
           ) : null
         }
       >
         <p class="-mt-5 mb-6 text-sm text-ink-400">
-          Spotify → {DESTINATION_INFO[job.destination as DestinationId]?.name ?? job.destination} ·{' '}
+          {onSpotify ? 'New private playlist in your Spotify account' : `Spotify → ${destinationName(job.destination)}`} ·{' '}
           <a href={routes.transfer.index.href()} class="underline">
-            back to Transfer
+            back to Playlists
           </a>
         </p>
 
@@ -59,7 +63,16 @@ export function JobPage(handle: Handle<{ user: User; job: TransferJob; items: Tr
               playlistUrl: job.playlistUrl,
             }}
           />
-          {job.status === 'failed' ? (
+          {needsReconnect ? (
+            // Spotify's consent screen returns here with resume=1, which restarts this job once.
+            <a
+              data-rmx-document
+              href={`${routes.auth.login.href()}?returnTo=${encodeURIComponent(`${routes.transfer.job.href({ jobId: String(job.id) })}?resume=1`)}`}
+              class="btn-primary"
+            >
+              {RECONNECT_SPOTIFY}
+            </a>
+          ) : job.status === 'failed' ? (
             <PendingForm
               action={routes.transfer.resume.href({ jobId: String(job.id) })}
               buttonClass="btn-ghost"
@@ -91,14 +104,20 @@ export function JobPage(handle: Handle<{ user: User; job: TransferJob; items: Tr
                   <tr key={item.position}>
                     <td class="px-4 py-2 text-ink-500 tabular-nums">{item.position + 1}</td>
                     <td class="max-w-0 px-4 py-2">
-                      <p class="truncate font-medium">{item.trackName}</p>
+                      <SpotifyLink
+                        uri={item.spotifyUri}
+                        query={`${item.trackName} ${item.artistName}`}
+                        class="block truncate font-medium hover:text-brand-300 hover:underline"
+                      >
+                        {item.trackName}
+                      </SpotifyLink>
                       <p class="truncate text-xs text-ink-400">{item.artistName}</p>
                     </td>
                     <td class="hidden px-4 py-2 font-mono text-xs text-ink-400 md:table-cell">{item.isrc ?? '—'}</td>
                     <td class="max-w-0 px-4 py-2">
                       <p class={`text-xs font-semibold ${STATUS_STYLES[item.status]}`}>
                         {STATUS_LABELS[item.status]}
-                        {item.matchMethod ? <span class="font-normal text-ink-500"> · via {item.matchMethod}</span> : null}
+                        {item.matchMethod && item.matchMethod !== 'uri' ? <span class="font-normal text-ink-500"> · via {item.matchMethod}</span> : null}
                       </p>
                       {item.destTitle ? <p class="truncate text-xs text-ink-400">{item.destTitle}</p> : null}
                       {item.error ? <p class="truncate text-xs text-rose-300/80">{item.error}</p> : null}

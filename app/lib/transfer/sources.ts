@@ -11,7 +11,7 @@ import { getForgottenFavorites } from '../rediscover.ts'
 export type TransferSource =
   | { kind: 'liked' }
   | { kind: 'playlist'; id: string; name: string }
-  | { kind: 'top'; range: string; from?: string; to?: string; limit: number }
+  | { kind: 'top'; range: string; from?: string; to?: string; limit: number; title?: string }
   | { kind: 'forgotten'; limit: number }
 
 export interface PortableTrack {
@@ -45,6 +45,7 @@ export function decodeSource(value: string): TransferSource | null {
         from: params.get('from') ?? undefined,
         to: params.get('to') ?? undefined,
         limit: Math.min(Math.max(Number(params.get('limit')) || 50, 1), 500),
+        title: params.get('title') ?? undefined,
       }
     case 'forgotten':
       return { kind: 'forgotten', limit: Math.min(Math.max(Number(params.get('limit')) || 50, 1), 200) }
@@ -60,6 +61,7 @@ export function describeSource(source: TransferSource, userId?: string): string 
     case 'playlist':
       return source.name
     case 'top': {
+      if (source.title) return source.title
       let label = userId
         ? resolveRange(rangeSearch(source), getCoverage(userId)).label
         : source.range

@@ -1,5 +1,6 @@
 import { env } from '../../env.ts'
 import { appleMusicCredentialsFromEnv, createAppleMusicDestination } from './apple-music.ts'
+import { SPOTIFY_DESTINATION_ID, spotifyDestination } from './spotify.ts'
 import { createTidalDestination } from './tidal.ts'
 import type { Destination } from './types.ts'
 import { createYouTubeDestination } from './youtube.ts'
@@ -32,5 +33,9 @@ export const destinations: Partial<Record<DestinationId, Destination>> = {
 }
 
 export function getDestination(id: string): Destination | undefined {
-  return destinations[id as DestinationId]
+  return id === SPOTIFY_DESTINATION_ID ? spotifyDestination : destinations[id as DestinationId]
+}
+
+export function destinationName(id: string) {
+  return id === SPOTIFY_DESTINATION_ID ? spotifyDestination.name : (DESTINATION_INFO[id as DestinationId]?.name ?? id)
 }

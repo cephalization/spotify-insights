@@ -15,6 +15,7 @@ import type {
 } from './types.ts'
 
 const API = 'https://api.spotify.com/v1'
+const PLAYLIST_ITEMS_PER_REQUEST = 100
 
 export class SpotifyAuthError extends Error {
   override name = 'SpotifyAuthError'
@@ -51,6 +52,11 @@ export interface SpotifyClient {
   myPlaylists(): Promise<SpotifyPlaylist[]>
   playlistTracks(id: string): Promise<SpotifyTrack[]>
   savedTracks(max?: number): Promise<SpotifyTrack[]>
+  /** Creates a private playlist in the user's account. */
+  createPlaylist(name: string, description: string): Promise<{ id: string; external_urls?: { spotify?: string } }>
+  /** Appends tracks, split into Spotify's limit of 100 per request. */
+  addPlaylistItems(playlistId: string, uris: string[]): Promise<void>
+  searchTracks(name: string, artist: string): Promise<SpotifyTrack[]>
 }
 
 // One refresh at a time per user, shared by every client in the process (sync, enrichment, transfers,
@@ -98,12 +104,17 @@ export function createSpotifyClient(userId: string, fetchImpl: typeof fetch = fe
     return tokens.accessToken
   }
 
-  async function request<T>(url: string, attempt = 0): Promise<T> {
+  async function request<T>(url: string, attempt = 0, body?: unknown): Promise<T> {
     let response = await fetchImpl(url, {
-      headers: { Authorization: `Bearer ${await accessToken(attempt > 0 && attempt < 2)}` },
+      method: body === undefined ? 'GET' : 'POST',
+      headers: {
+        Authorization: `Bearer ${await accessToken(attempt > 0 && attempt < 2)}`,
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
     })
 
-    if (response.status === 401 && attempt === 0) return request<T>(url, 1)
+    if (response.status === 401 && attempt === 0) return request<T>(url, 1, body)
 
     if (response.status === 429) {
       let retryAfter = Number(response.headers.get('Retry-After') ?? '') || null
@@ -112,7 +123,7 @@ export function createSpotifyClient(userId: string, fetchImpl: typeof fetch = fe
       // Ordinary rolling-window rate limit: wait it out once if the wait is short.
       if (attempt < 3 && retryAfter !== null && retryAfter <= 15) {
         await Bun.sleep(retryAfter * 1000)
-        return request<T>(url, 2 + attempt)
+        return request<T>(url, 2 + attempt, body)
       }
       throw new SpotifyApiError(429, `Spotify rate limit hit; retry after ${retryAfter ?? '?'}s`)
     }
@@ -171,6 +182,21 @@ export function createSpotifyClient(userId: string, fetchImpl: typeof fetch = fe
       return entries
         .map((entry) => entry.item ?? entry.track)
         .filter((item): item is SpotifyTrack => item?.type === 'track' && !item.is_local)
+    },
+
+    createPlaylist: (name, description) => request(buildUrl('/me/playlists'), 0, { name, description, public: false }),
+
+    async addPlaylistItems(playlistId, uris) {
+      for (let index = 0; index < uris.length; index += PLAYLIST_ITEMS_PER_REQUEST) {
+        await request(buildUrl(`/playlists/${playlistId}/items`), 0, { uris: uris.slice(index, index + PLAYLIST_ITEMS_PER_REQUEST) })
+      }
+    },
+
+    async searchTracks(name, artist) {
+      let clean = (value: string) => value.replaceAll('"', '')
+      let q = artist ? `track:"${clean(name)}" artist:"${clean(artist)}"` : clean(name)
+      let result = await client.get<{ tracks?: Paging<SpotifyTrack> }>('/search', { q, type: 'track', limit: 10 })
+      return result.tracks?.items ?? []
     },
 
     async savedTracks(max) {

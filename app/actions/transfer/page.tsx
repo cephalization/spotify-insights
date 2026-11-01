@@ -2,7 +2,9 @@ import type { Handle } from 'remix/component'
 
 import type { Connection } from '../../lib/transfer/connections.ts'
 import type { TransferJob } from '../../lib/transfer/jobs.ts'
+import { destinationName } from '../../lib/transfer/destinations.ts'
 import { encodeSource } from '../../lib/transfer/sources.ts'
+import { SPOTIFY_DESTINATION_ID } from '../../lib/transfer/spotify.ts'
 import type { User } from '../../lib/users.ts'
 import { routes } from '../../routes.ts'
 import { formatRelative } from '../../ui/format.ts'
@@ -20,8 +22,6 @@ interface PlaylistOption {
 interface DestinationOption {
   id: string
   name: string
-  env: string
-  docs: string
   configured: boolean
   notes: string
 }
@@ -72,10 +72,10 @@ export function TransferPage(handle: Handle<TransferPageProps>) {
     let connected = new Map(connections.map((connection) => [connection.service, connection]))
 
     return (
-      <AppShell user={user} section="transfer" title="Transfer">
+      <AppShell user={user} section="transfer" title="Playlists">
         <p class="-mt-5 mb-6 max-w-2xl text-sm text-ink-400">
-          Copy a playlist, your Liked Songs, or your top tracks to another service, or download them as a file. Tracks are
-          matched by ISRC (the industry-standard recording ID) where possible, then by searching title and artist.
+          Turn your Liked Songs, a playlist, or your top tracks into a new private playlist on Spotify. You can also download
+          them as a file or transfer them to another service.
         </p>
         {error ? (
           <div class="mb-6">
@@ -96,7 +96,7 @@ export function TransferPage(handle: Handle<TransferPageProps>) {
         {/* data-rmx-document: downloads and job redirects are full document navigations. */}
         <form method="get" action={routes.transfer.download.href()} data-rmx-document class="grid gap-4 lg:grid-cols-[1fr_22rem] 2xl:grid-cols-[1fr_26rem]">
           <section class="card min-w-0 p-4 sm:p-5">
-            <h2 class="px-1 pb-3 font-semibold">1. Choose what to move</h2>
+            <h2 class="px-1 pb-3 font-semibold">1. Choose your tracks</h2>
             <div class="max-h-[34rem] space-y-1 overflow-y-auto pr-1 2xl:grid 2xl:max-h-[44rem] 2xl:grid-cols-2 2xl:content-start 2xl:gap-1 2xl:space-y-0">
               {extraSource ? (
                 <SourceOption value={extraSource.value} label={extraSource.label} detail="From your Insights dashboard" icon="▤" checked />
@@ -112,7 +112,7 @@ export function TransferPage(handle: Handle<TransferPageProps>) {
                   value={encodeSource({ kind: 'top', range: range!, limit: 50 })}
                   label={`Top 50 tracks · ${label}`}
                   icon="▤"
-                  detail="From your listening history (pick any range on Insights → Export)"
+                  detail="From your listening history (pick any range on Insights → More)"
                 />
               ))}
               {readable.map((playlist) => (
@@ -148,7 +148,22 @@ export function TransferPage(handle: Handle<TransferPageProps>) {
 
           <div class="min-w-0 space-y-4">
             <section class="card p-5">
-              <h2 class="font-semibold">2a. Download a file</h2>
+              <h2 class="font-semibold">2. Create it on Spotify</h2>
+              <p class="mt-1 text-xs text-ink-400">Makes a new private playlist in your Spotify account.</p>
+              <button
+                type="submit"
+                formMethod="post"
+                formAction={routes.transfer.start.href()}
+                name="destination"
+                value={SPOTIFY_DESTINATION_ID}
+                class="btn-primary mt-4"
+              >
+                Create playlist on Spotify
+              </button>
+            </section>
+
+            <section class="card p-5">
+              <h2 class="font-semibold">Or download a file</h2>
               <p class="mt-1 text-xs text-ink-400">Works with most transfer tools. CSV includes ISRCs.</p>
               <div class="mt-4 flex flex-wrap gap-2">
                 {formats.map((format) => (
@@ -160,7 +175,7 @@ export function TransferPage(handle: Handle<TransferPageProps>) {
             </section>
 
             <section class="card p-5">
-              <h2 class="font-semibold">2b. Send to a service</h2>
+              <h2 class="font-semibold">Or transfer to another service</h2>
               <ul class="mt-4 space-y-3">
                 {destinations.map((destination) => {
                   let connection = connected.get(destination.id)
@@ -173,13 +188,7 @@ export function TransferPage(handle: Handle<TransferPageProps>) {
                         ) : null}
                       </div>
                       {!destination.configured ? (
-                        <p class="mt-1 text-xs text-ink-500">
-                          Set <code class="break-all">{destination.env}</code> in <code>.env</code> to enable (
-                          <a href={destination.docs} target="_blank" rel="noreferrer" class="underline">
-                            developer portal
-                          </a>
-                          ).
-                        </p>
+                        <p class="mt-1 text-xs text-ink-500">Not set up yet.</p>
                       ) : connection ? (
                         <>
                           <p class="mt-1 text-xs text-ink-400">{destination.notes}</p>
@@ -223,12 +232,12 @@ export function TransferPage(handle: Handle<TransferPageProps>) {
 
         {jobs.length > 0 ? (
           <section class="card mt-4 p-5">
-            <h2 class="mb-3 font-semibold">Recent transfers</h2>
+            <h2 class="mb-3 font-semibold">Recent playlists and transfers</h2>
             <ul class="divide-y divide-white/5 text-sm">
               {jobs.map((job) => (
                 <li key={job.id} class="flex items-center gap-3 py-2">
                   <a href={routes.transfer.job.href({ jobId: String(job.id) })} class="min-w-0 flex-1 truncate hover:text-brand-300">
-                    {job.sourceName} → {job.destination}
+                    {job.sourceName} → {destinationName(job.destination)}
                   </a>
                   <span class="text-xs text-ink-400 tabular-nums">
                     {job.matched}/{job.total} matched

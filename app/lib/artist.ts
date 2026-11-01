@@ -15,6 +15,7 @@ export interface ArtistProfile {
   firstPlayed: number
   lastPlayed: number
   firstTrack: string
+  firstTrackUri: string | null
   rank: number
   months: { key: string; ms: number }[]
   topTracks: TopItem[]
@@ -32,7 +33,10 @@ export function getArtistProfile(userId: string, name: string): ArtistProfile | 
         `SELECT count(*) FILTER (WHERE p.ms_played >= ${MIN_STREAM_MS}) AS plays, sum(p.ms_played) AS ms,
                 count(DISTINCT coalesce(p.track_uri, p.track_name)) AS tracks,
                 min(p.played_at) AS firstPlayed, max(p.played_at) AS lastPlayed,
-                coalesce(max(a.image_url), max(t.image_url)) AS imageUrl, max(t.artist_uri) AS uri, max(a.genres) AS genres
+                coalesce(max(a.image_url), max(t.image_url)) AS imageUrl,
+                -- A track's first artist can differ from this name (features), so only trust a matching one.
+                coalesce(max(a.uri), max(CASE WHEN t.artist_name = p.artist_name OR t.artist_name LIKE p.artist_name || ', %' THEN t.artist_uri END)) AS uri,
+                max(a.genres) AS genres
          FROM plays p
            LEFT JOIN tracks t ON t.uri = p.track_uri
            LEFT JOIN artists a ON a.uri = t.artist_uri AND a.name = p.artist_name
@@ -41,11 +45,11 @@ export function getArtistProfile(userId: string, name: string): ArtistProfile | 
       .get(params)
     if (!summary || summary.ms === null) return null
 
-    let firstTrack = db
-      .query<{ track: string }, typeof params>(
-        'SELECT track_name AS track FROM plays WHERE user_id = $user AND artist_name = $name ORDER BY played_at LIMIT 1',
+    let first = db
+      .query<{ track: string; uri: string | null }, typeof params>(
+        'SELECT track_name AS track, track_uri AS uri FROM plays WHERE user_id = $user AND artist_name = $name ORDER BY played_at LIMIT 1',
       )
-      .get(params)!.track
+      .get(params)!
 
     // Rank among all artists by lifetime listening time (totals are cached for every artist at once).
     let rank = artistTotals(userId).filter((total) => total > summary.ms).length + 1
@@ -59,7 +63,7 @@ export function getArtistProfile(userId: string, name: string): ArtistProfile | 
 
     let topTracks = db
       .query<TopItem, typeof params>(
-        `SELECT coalesce(p.track_uri, p.track_name) AS key, max(p.track_name) AS name, max(p.album_name) AS subtitle,
+        `SELECT coalesce(p.track_uri, p.track_name) AS key, max(p.track_name) AS name, max(p.album_name) AS subtitle, max(t.album_uri) AS subtitleUri,
                 max(t.image_url) AS imageUrl, max(p.track_uri) AS uri,
                 count(*) FILTER (WHERE p.ms_played >= ${MIN_STREAM_MS}) AS plays, sum(p.ms_played) AS ms
          FROM plays p LEFT JOIN tracks t ON t.uri = p.track_uri
@@ -89,7 +93,8 @@ export function getArtistProfile(userId: string, name: string): ArtistProfile | 
       tracks: summary.tracks,
       firstPlayed: summary.firstPlayed,
       lastPlayed: summary.lastPlayed,
-      firstTrack,
+      firstTrack: first.track,
+      firstTrackUri: first.uri,
       rank,
       months: fillMonths(months),
       topTracks,

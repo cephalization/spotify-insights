@@ -48,6 +48,7 @@ const spotifyResponses: Record<string, unknown> = {
 }
 
 let cookie = ''
+const spotifyWrites: { path: string; body: any }[] = []
 
 function request(path: string, init: RequestInit = {}) {
   let headers = new Headers(init.headers)
@@ -70,6 +71,12 @@ beforeAll(() => {
       return Response.json({ access_token: 'access', refresh_token: 'refresh', expires_in: 3600, token_type: 'Bearer' })
     }
     if (url.host === 'api.spotify.com') {
+      if (init?.method === 'POST') {
+        spotifyWrites.push({ path: url.pathname, body: JSON.parse(String(init.body)) })
+        return url.pathname === '/v1/me/playlists'
+          ? Response.json({ id: 'new1', external_urls: { spotify: 'https://open.spotify.com/playlist/new1' } }, { status: 201 })
+          : Response.json({ snapshot_id: 'snap' }, { status: 201 })
+      }
       let body = spotifyResponses[url.pathname]
       return body ? Response.json(body) : new Response('{}', { status: 404 })
     }
@@ -144,6 +151,46 @@ describe('app', () => {
     expect(artist.status).toBe(200)
     expect(await artist.text()).toContain('all-time')
     expect((await request(routes.explore.artist.href({ name: 'AC/DC & Friends' }))).status).toBe(404)
+  })
+
+  test('titles link to Spotify, with a search fallback when an item has no URI', async () => {
+    let dashboard = await (await request('/dashboard?range=4w')).text()
+    expect(dashboard).toContain('href="https://open.spotify.com/track/t1"')
+    expect(dashboard).toContain('href="https://open.spotify.com/album/t1"')
+    expect(dashboard).toContain('href="https://open.spotify.com/playlist/p1"')
+
+    let artist = await (await request(routes.explore.artist.href({ name: 'Band' }))).text()
+    expect(artist).toContain('href="https://open.spotify.com/track/t1"')
+    expect(artist).toContain('href="https://open.spotify.com/artist/Band"')
+
+    let year = String(new Date().getFullYear())
+    let rewind = await (await request(routes.rewind.year.href({ year }))).text()
+    expect(rewind).toContain('href="https://open.spotify.com/track/t1"')
+    expect(rewind).toContain('href="https://open.spotify.com/album/t1"')
+  })
+
+  test('the create buttons make a private playlist in the Spotify account', async () => {
+    let year = String(new Date().getFullYear())
+    let rewind = await (await request(routes.rewind.year.href({ year }))).text()
+    expect(rewind).toContain(`Create your ${year} top 100 playlist`)
+
+    let body = new FormData()
+    body.set('source', new URLSearchParams({ kind: 'top', range: 'custom', from: `${year}-01-01`, to: `${year}-12-31`, limit: '100', title: `My Top 100 of ${year}` }).toString())
+    body.set('destination', 'spotify')
+    let start = await request(routes.transfer.start.href(), { method: 'POST', body })
+    expect(start.status).toBe(303)
+    let jobUrl = start.headers.get('Location')!
+    expect(jobUrl).toMatch(/\/transfer\/jobs\/\d+/)
+
+    for (let i = 0; i < 100 && spotifyWrites.length < 2; i++) await Bun.sleep(5)
+    await Bun.sleep(5)
+    expect(spotifyWrites[0]).toMatchObject({ path: '/v1/me/playlists', body: { name: `My Top 100 of ${year}`, public: false } })
+    expect(spotifyWrites[1]!.path).toBe('/v1/playlists/new1/items')
+    expect(spotifyWrites[1]!.body.uris).toEqual(expect.arrayContaining(['spotify:track:t1', 'spotify:track:t2']))
+
+    let page = await (await request(jobUrl)).text()
+    expect(page).toContain('Open in Spotify')
+    expect(page).toContain('https://open.spotify.com/playlist/new1')
   })
 
   test('uploading a history file imports plays', async () => {

@@ -16,8 +16,8 @@ const FEATURES = [
     body: 'Import Spotify’s Extended Streaming History export (every stream since you signed up), then keep it current with automatic syncing.',
   },
   {
-    title: 'Take it with you',
-    body: 'Export playlists, liked songs, or your top tracks as CSV, JSON or XSPF, or copy them to Apple Music, TIDAL or YouTube Music, matched by ISRC.',
+    title: 'Make it a playlist',
+    body: 'Turn your top tracks, any year, or forgotten favorites into a Spotify playlist in one click, or download them as CSV, JSON or XSPF.',
   },
 ]
 
@@ -155,7 +155,7 @@ export function LandingPage(handle: Handle<{ returnTo: string | null; error: str
                   </svg>
                   Connect Spotify
                 </a>
-                <span class="text-sm text-ink-500">Read-only access. Nothing is posted to your account.</span>
+                <span class="text-sm text-ink-500">Only changes your account when you ask it to create a playlist.</span>
               </div>
             </section>
 

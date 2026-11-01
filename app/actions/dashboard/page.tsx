@@ -7,6 +7,7 @@ import { encodeSource } from '../../lib/transfer/sources.ts'
 import type { User } from '../../lib/users.ts'
 import { routes } from '../../routes.ts'
 import { Heatmap, RankList, StatCard, TimelineChart } from '../../ui/charts.tsx'
+import { CreatePlaylistButton } from '../../ui/create-playlist.tsx'
 import { formatDate, formatDuration, formatNumber } from '../../ui/format.ts'
 import { AppShell, EmptyState, Notice } from '../../ui/layout.tsx'
 import { RangePicker } from '../../ui/public/range-picker.tsx'
@@ -139,9 +140,16 @@ export function DashboardPage(handle: Handle<DashboardProps>) {
           <Panel
             title="Top tracks"
             action={
-              <a href={`${routes.transfer.index.href()}?source=${encodeURIComponent(topSource)}`} class="text-xs font-medium text-brand-300 hover:underline">
-                Export top 50 →
-              </a>
+              <div class="flex shrink-0 items-center gap-3 text-xs">
+                <a href={`${routes.transfer.index.href()}?source=${encodeURIComponent(topSource)}`} class="text-ink-400 hover:text-ink-50 hover:underline">
+                  More
+                </a>
+                <CreatePlaylistButton
+                  source={topSource}
+                  label="Create top 50 playlist"
+                  buttonClass="inline-flex items-center gap-1.5 font-medium text-brand-300 hover:underline disabled:opacity-60"
+                />
+              </div>
             }
           >
             <RankList items={tracks} sort={sort} subtitleHrefFor={artistHref} />

@@ -21,6 +21,11 @@ export const routes = route({
     year: get('/rewind/:year'),
   },
 
+  history: {
+    index: get('/history'),
+    page: get('/history/page.json'),
+  },
+
   explore: {
     rediscover: get('/rediscover'),
     artist: get('/artists/:name'),

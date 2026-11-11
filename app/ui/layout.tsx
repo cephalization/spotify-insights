@@ -4,10 +4,11 @@ import { Document } from '../actions/document.tsx'
 import type { User } from '../lib/users.ts'
 import { routes } from '../routes.ts'
 
-export type Section = 'dashboard' | 'rewind' | 'rediscover' | 'spotify-top' | 'data' | 'transfer'
+export type Section = 'dashboard' | 'history' | 'rewind' | 'rediscover' | 'spotify-top' | 'data' | 'transfer'
 
 const NAV: { section: Section; label: string; href: string }[] = [
   { section: 'dashboard', label: 'Insights', href: routes.dashboard.index.href() },
+  { section: 'history', label: 'History', href: routes.history.index.href() },
   { section: 'rewind', label: 'Rewind', href: routes.rewind.index.href() },
   { section: 'rediscover', label: 'Rediscover', href: routes.explore.rediscover.href() },
   { section: 'spotify-top', label: "Spotify's Top", href: routes.dashboard.spotifyTop.href() },

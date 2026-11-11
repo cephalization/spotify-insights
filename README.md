@@ -23,6 +23,7 @@ You can skip setup at first: `bun run dev` boots into a setup checklist. To see 
 ## What's in it
 
 - **Insights**: listening time, plays, top tracks, artists, albums and playlists for any date range, ranked by plays or time. Includes a listening-over-time chart and a weekday × hour heatmap.
+- **History**: every play you've ever made, newest first, with infinite scroll. Grouped by day with artwork, the playlist it was played from, skips and time played. Jump to any date or year.
 - **Rewind**: a year in review for every year in your history. Minutes, song and artist of the year, biggest day, songs on repeat, longest streak, artists you discovered, a month-by-month leader, listening badges, and a one-click "top 100 of the year" playlist.
 - **Rediscover**: forgotten favorites (songs you played a lot that have gone quiet for 6+ months), which you can send straight to a playlist, plus *On this day* across past years.
 - **Artist pages**: lifetime rank, first song you heard, your history with them over time, and top tracks and albums.
@@ -110,7 +111,7 @@ app/lib/                  db, cache, crypto, Spotify client/provider, history im
                           stats, rewind, rediscover, artist profiles, transfer destinations
 scripts/                  setup, import, sync, demo
 docs/screenshots/         generated from `bun run demo`
-test/                     bun test: parsing, stats, insights, enrichment, crypto, Apple Music, OAuth + routes
+test/                     bun test: parsing, history paging, stats, insights, enrichment, crypto, Apple Music, OAuth + routes
 ```
 
 ## Commands

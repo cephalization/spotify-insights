@@ -9,6 +9,7 @@ import authController from './actions/auth/controller.tsx'
 import controller from './actions/controller.tsx'
 import dashboardController from './actions/dashboard/controller.tsx'
 import dataController from './actions/data/controller.tsx'
+import historyController from './actions/history/controller.tsx'
 import exploreController from './actions/explore/controller.tsx'
 import rewindController from './actions/rewind/controller.tsx'
 import transferController from './actions/transfer/controller.tsx'
@@ -42,6 +43,7 @@ router.map(routes, controller)
 router.map(routes.auth, authController)
 router.map(routes.dashboard, dashboardController)
 router.map(routes.rewind, rewindController)
+router.map(routes.history, historyController)
 router.map(routes.explore, exploreController)
 router.map(routes.data, dataController)
 router.map(routes.transfer, transferController)

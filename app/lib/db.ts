@@ -132,6 +132,12 @@ const migrations = [
   ALTER TABLE transfer_items ADD COLUMN added INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE transfer_jobs ADD COLUMN playlist_id TEXT;
   `,
+  /* sql */ `
+  -- Small process-wide state that must survive restarts (e.g. Spotify quota pauses).
+  CREATE TABLE app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  -- Artwork from Spotify's oEmbed endpoint: when a track was last tried, so misses aren't retried forever.
+  ALTER TABLE tracks ADD COLUMN art_checked_at INTEGER;
+  `,
 ]
 
 export type DB = Database

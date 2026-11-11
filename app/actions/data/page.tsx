@@ -113,9 +113,10 @@ export function DataPage(handle: Handle<DataPageProps>) {
               <p class="eyebrow">Step 3</p>
               <h2 class="mt-1 text-lg font-semibold">Artwork &amp; metadata</h2>
               <p class="mt-2 text-sm text-ink-400">
-                The export has names but no album art, artist photos, or ISRCs. After each import, the app looks up your most-played
-                tracks and artists one request at a time (Development Mode apps can't fetch in batches). Sync then fills in a few
-                more each run.
+                The export has names but no album art, artist photos, or ISRCs. Album art for every track comes from Spotify's
+                public link-preview service, which isn't limited. Artist photos and ISRCs need the Web API, which allows this app
+                a few hundred lookups a day, so they fill in gradually, most-played first, and pause until the daily reset when
+                the limit is reached.
               </p>
               <PendingForm
                 action={routes.data.enrich.href()}

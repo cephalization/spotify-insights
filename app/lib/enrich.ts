@@ -64,7 +64,7 @@ export function getMetadataCoverage(userId: string) {
   let { withMetadata } = db
     .query<{ withMetadata: number }, [string]>(
       `SELECT count(*) AS withMetadata FROM tracks t
-       WHERE t.enriched_at IS NOT NULL AND EXISTS (SELECT 1 FROM plays p WHERE p.user_id = ? AND p.track_uri = t.uri)`,
+       WHERE (t.image_url IS NOT NULL OR t.art_checked_at IS NOT NULL OR t.enriched_at IS NOT NULL) AND EXISTS (SELECT 1 FROM plays p WHERE p.user_id = ? AND p.track_uri = t.uri)`,
     )
     .get(userId)!
   let { withImages } = db
@@ -86,7 +86,7 @@ function pendingTracks(userId: string, limit: number) {
     .query<{ uri: string }, [string, number]>(
       `SELECT p.track_uri AS uri FROM plays p
        LEFT JOIN tracks t ON t.uri = p.track_uri
-       WHERE p.user_id = ? AND p.track_uri LIKE 'spotify:track:%' AND t.uri IS NULL
+       WHERE p.user_id = ? AND p.track_uri LIKE 'spotify:track:%' AND (t.uri IS NULL OR t.enriched_at IS NULL)
        GROUP BY p.track_uri ORDER BY count(*) DESC LIMIT ?`,
     )
     .all(userId, limit)
@@ -134,9 +134,10 @@ async function runEnrichment(userId: string, budget: EnrichBudget, client: Spoti
         if (!(error instanceof SpotifyApiError && [400, 404].includes(error.status))) throw error
         // Gone from the catalog: cache what the export told us so we don't ask again.
         db.query(
-          `INSERT OR IGNORE INTO tracks (uri, name, artist_name, album_name, enriched_at)
-           SELECT track_uri, track_name, artist_name, album_name, ? FROM plays WHERE track_uri = ? LIMIT 1`,
-        ).run(Date.now(), uri)
+          `INSERT INTO tracks (uri, name, artist_name, album_name, enriched_at)
+           SELECT track_uri, track_name, artist_name, album_name, ?1 FROM plays WHERE user_id = ?3 AND track_uri = ?2 LIMIT 1
+           ON CONFLICT (uri) DO UPDATE SET enriched_at = ?1`,
+        ).run(Date.now(), uri, userId)
         bumpDataVersion()
       }
       status.tracks.done++

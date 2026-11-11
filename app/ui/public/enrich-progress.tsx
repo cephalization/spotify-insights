@@ -65,7 +65,7 @@ export const EnrichProgress = clientEntry(
             </p>
           ) : null}
           <Bar
-            label="Tracks with artwork & ISRC"
+            label="Track artwork"
             value={metadata.withMetadata}
             max={metadata.tracks}
             detail={`${metadata.withMetadata.toLocaleString()} / ${metadata.tracks.toLocaleString()}`}

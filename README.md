@@ -40,7 +40,8 @@ Spotify's Web API has narrowed a lot. This app is designed around what's still a
 | `/me/top` only has fixed ~4 week / ~6 month / ~1 year windows, and no top albums or top playlists | Computes rankings itself from a local play log, for any range. Spotify's own lists are still shown on **Spotify's Top**. |
 | `/me/player/recently-played` returns only the last 50 plays | **Imports Spotify's Extended Streaming History export** (every stream since your account was created), then polls recently-played with `Bun.cron` to stay current. |
 | The export doesn't record the playlist a song was played from | Synced plays keep their `context`, so "top playlists" builds up from the day you start syncing. |
-| Feb 2026 Dev Mode rules: no batch endpoints, playlist items only for playlists you own or collaborate on, Premium required, 5 users | Looks up tracks one at a time with a cache and a small per-sync budget, and labels playlists it can't read. `QUOTA_EXCEEDED` 429s are surfaced instead of retried. |
+| Feb 2026 Dev Mode rules: no batch endpoints, playlist items only for playlists you own or collaborate on, Premium required, 5 users | Looks up tracks one at a time with a cache and a small per-sync budget, and labels playlists it can't read. Album art comes from oEmbed instead. |
+| A daily per-app cap on catalog lookups (in practice ~500 `/tracks` calls a day, shared by all users) | A `QUOTA_EXCEEDED` or long-`Retry-After` 429 pauses that endpoint family (stored in SQLite, so restarts respect it) until `Retry-After`, or 01:00 UTC if none is given. Other endpoints, like recently-played, keep working. |
 | Loopback redirect URIs must be IPs | Defaults to `http://127.0.0.1:44100`, not `localhost`. |
 
 ## Spotify app setup
@@ -55,7 +56,8 @@ Scopes requested: `user-read-recently-played user-top-read user-library-read pla
 
 1. Open [spotify.com/account/privacy](https://www.spotify.com/account/privacy/) and request **Extended streaming history**. Spotify says it can take up to 30 days; it's usually faster.
 2. Upload `my_spotify_data.zip` on **Data & Sync**, or run `bun run import ~/Downloads/my_spotify_data.zip`.
-3. Artwork, ISRCs and artist photos are fetched in the background for your most-played tracks and artists, about 650 single requests with pacing. **Data & Sync** shows progress; each sync also fills in a few more.
+3. Album art for every played track is fetched in the background from Spotify's public oEmbed endpoint (the link-preview service), which needs no token and doesn't count against the Web API quota. It takes about 3 hours for ~40k tracks.
+4. ISRCs, album links and artist photos need the Web API, so they're looked up a few at a time each sync, most-played first. **Data & Sync** shows progress.
 
 Imports run on a Bun Worker, so a decade of history (around 300k streams, about 5 seconds) doesn't stall the server. Dashboard queries are cached until the data changes.
 

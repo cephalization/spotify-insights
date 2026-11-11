@@ -1,5 +1,6 @@
 import { env } from './app/env.ts'
 import { db } from './app/lib/db.ts'
+import { fillArtwork } from './app/lib/artwork.ts'
 import { syncAllUsers } from './app/lib/sync.ts'
 import { recoverInterruptedJobs } from './app/lib/transfer/jobs.ts'
 import { router } from './app/router.ts'
@@ -34,6 +35,8 @@ async function runSync(reason: string) {
   } catch (error) {
     console.error(`[sync:${reason}] run failed`, error)
   }
+  // Artwork for new and imported tracks; runs in the background and is a no-op when nothing's missing.
+  void fillArtwork().catch((error) => console.error('[artwork] failed', error))
 }
 
 const syncJob = Bun.cron(env.syncCron, () => runSync('cron'))

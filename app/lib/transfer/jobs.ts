@@ -1,6 +1,7 @@
 import { db } from '../db.ts'
 import { createSpotifyClient } from '../spotify/client.ts'
 import { getConnectionToken } from './connections.ts'
+import { userTimeZone } from '../timezone.ts'
 import { getDestination } from './destinations.ts'
 import {
   decodeSource,
@@ -263,7 +264,7 @@ async function runTransfer(userId: string, jobId: number, source: TransferSource
     if (!playlistId) {
       let playlist = await session.createPlaylist(
         job.sourceName,
-        `Created by Spotify Insights on ${new Date().toLocaleDateString('en-US', { dateStyle: 'medium' })}`,
+        `Created by Spotify Insights on ${new Date().toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: userTimeZone(userId) })}`,
       )
       playlistId = playlist.id
       updateJob(jobId, { playlist_id: playlist.id, playlist_url: playlist.url })

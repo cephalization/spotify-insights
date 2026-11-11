@@ -69,16 +69,6 @@ export function parseCursor(value: string | null): [number, number] {
   return match ? [Number(match[1]), Number(match[2])] : [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]
 }
 
-/** The viewer's IANA time zone if it's valid, otherwise the server's. */
-export function resolveTimeZone(value: string | null | undefined): string {
-  if (value) {
-    try {
-      return Temporal.Now.zonedDateTimeISO(value).timeZoneId
-    } catch {}
-  }
-  return Temporal.Now.timeZoneId()
-}
-
 /** Cursor that starts at the end of a calendar day in the viewer's time zone. */
 export function cursorForDate(value: string | null, timeZone = Temporal.Now.timeZoneId()): string | null {
   if (!value) return null

@@ -30,14 +30,14 @@ beforeEach(() => {
 
 describe('range', () => {
   test('presets resolve to inclusive local dates', () => {
-    let range = resolveRange(new URLSearchParams('range=4w'), { first: null, last: null }, today)
+    let range = resolveRange(new URLSearchParams('range=4w'), { first: null, last: null }, { today })
     expect(range.fromDate).toBe('2026-10-02')
     expect(range.toDate).toBe('2026-10-29')
     expect(range.bucket).toBe('day')
   })
 
   test('custom ranges swap reversed dates and pick a bucket', () => {
-    let range = resolveRange(new URLSearchParams('range=custom&from=2026-06-01&to=2025-01-01'), { first: null, last: null }, today)
+    let range = resolveRange(new URLSearchParams('range=custom&from=2026-06-01&to=2025-01-01'), { first: null, last: null }, { today })
     expect(range.fromDate).toBe('2025-01-01')
     expect(range.toDate).toBe('2026-06-01')
     expect(range.bucket).toBe('month')
@@ -53,7 +53,7 @@ describe('stats', () => {
       play('2026-01-01', 'c', 'Artist 3'), // outside range
     ])
 
-    let range = resolveRange(new URLSearchParams('range=4w'), { first: null, last: null }, today)
+    let range = resolveRange(new URLSearchParams('range=4w'), { first: null, last: null }, { today })
     let totals = getTotals(USER, range)
     expect(totals.plays).toBe(2)
     expect(totals.ms).toBe(365_000)
@@ -81,7 +81,7 @@ describe('stats', () => {
     ])
     expect(inserted).toBe(1)
 
-    let range = resolveRange(new URLSearchParams('range=4w'), { first: null, last: null }, today)
+    let range = resolveRange(new URLSearchParams('range=4w'), { first: null, last: null }, { today })
     expect(getTopPlaylists(USER, range)).toMatchObject([{ key: 'spotify:playlist:x', plays: 1, name: 'Unavailable playlist' }])
   })
 

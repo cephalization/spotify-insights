@@ -8,7 +8,7 @@ import { formatNumber } from '../../ui/format.ts'
 import { AppShell, EmptyState } from '../../ui/layout.tsx'
 import { HistoryFeed } from './public/history-feed.tsx'
 
-export const TIME_ZONE_COOKIE = 'tz'
+import { TIME_ZONE_COOKIE } from '../../lib/timezone.ts'
 
 const formatDay = (day: string | undefined) =>
   day ? Temporal.PlainDate.from(day).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''

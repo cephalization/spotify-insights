@@ -146,7 +146,7 @@ export function RewindPage(handle: Handle<{ user: User; years: YearSummary[]; re
       limit: 100,
       title: `My Top 100 of ${year}`,
     })
-    let partialYear = rewind.range.toDate > Temporal.Now.plainDateISO().toString()
+    let partialYear = rewind.range.toDate > Temporal.Now.plainDateISO(handle.props.user.timeZone).toString()
 
     return (
       <AppShell user={user} section="rewind" title={`${year} Rewind`} actions={picker}>

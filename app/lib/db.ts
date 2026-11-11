@@ -34,7 +34,7 @@ const migrations = [
     id INTEGER PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     played_at INTEGER NOT NULL,        -- ms epoch, when playback ended
-    local_day TEXT NOT NULL,           -- YYYY-MM-DD in the server's time zone (computed with Temporal)
+    local_day TEXT NOT NULL,           -- YYYY-MM-DD in the user's time zone (see lib/timezone.ts)
     local_hour INTEGER NOT NULL,       -- 0-23
     local_weekday INTEGER NOT NULL,    -- 0 = Monday … 6 = Sunday
     track_uri TEXT,
@@ -137,6 +137,10 @@ const migrations = [
   CREATE TABLE app_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   -- Artwork from Spotify's oEmbed endpoint: when a track was last tried, so misses aren't retried forever.
   ALTER TABLE tracks ADD COLUMN art_checked_at INTEGER;
+  `,
+  /* sql */ `
+  -- The user's IANA time zone (from their browser). plays.local_* are kept in this zone.
+  ALTER TABLE users ADD COLUMN time_zone TEXT;
   `,
 ]
 

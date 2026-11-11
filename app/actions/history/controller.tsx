@@ -1,27 +1,18 @@
 import { createController } from 'remix/router'
 
-import { cursorForDate, getHistoryPage, resolveTimeZone } from '../../lib/history.ts'
+import { cursorForDate, getHistoryPage } from '../../lib/history.ts'
+import { validTimeZone } from '../../lib/timezone.ts'
 import { getCoverage } from '../../lib/plays.ts'
 import { requireUser } from '../../middleware/auth.ts'
 import { routes } from '../../routes.ts'
-import { HistoryPage, TIME_ZONE_COOKIE } from './page.tsx'
-
-/** The browser's zone: `?tz=` on feed requests, else the cookie the feed sets, else the server's zone. */
-function viewerTimeZone(request: Request, url: URL) {
-  let cookie = request.headers
-    .get('cookie')
-    ?.split(/;\s*/)
-    .find((part) => part.startsWith(`${TIME_ZONE_COOKIE}=`))
-    ?.slice(TIME_ZONE_COOKIE.length + 1)
-  return resolveTimeZone(url.searchParams.get('tz') ?? (cookie ? decodeURIComponent(cookie) : null))
-}
+import { HistoryPage } from './page.tsx'
 
 export default createController(routes.history, {
   middleware: [requireUser()],
   actions: {
     index(context) {
       let user = context.auth.identity
-      let timeZone = viewerTimeZone(context.request, context.url)
+      let timeZone = user.timeZone
       let coverage = getCoverage(user.id)
       let date = context.url.searchParams.get('date')
       let cursor = cursorForDate(date, timeZone)
@@ -45,7 +36,8 @@ export default createController(routes.history, {
 
     page(context) {
       let { searchParams } = context.url
-      let timeZone = viewerTimeZone(context.request, context.url)
+      // The feed sends the browser's zone; it matches the stored one except right after a change.
+      let timeZone = validTimeZone(searchParams.get('tz')) ?? context.auth.identity.timeZone
       // A feed re-rendered in the browser's zone starts over from the jump date, in that zone.
       let cursor = searchParams.get('cursor') ?? cursorForDate(searchParams.get('date'), timeZone)
       let page = getHistoryPage(context.auth.identity.id, cursor, timeZone)

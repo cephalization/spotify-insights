@@ -1,6 +1,7 @@
 import { memo } from './cache.ts'
 import { db } from './db.ts'
 import { resolveRange, type DateRange } from './range.ts'
+import { userTimeZone } from './timezone.ts'
 import { getTopAlbums, getTopArtists, getTopTracks, getTotals, MIN_STREAM_MS, type TopItem, type Totals } from './stats.ts'
 
 // A Wrapped-style year in review for any year in your history, computed from the local play log.
@@ -42,11 +43,12 @@ export function getYears(userId: string): YearSummary[] {
   )
 }
 
-function yearRange(year: number) {
-  return resolveRange(new URLSearchParams({ range: 'custom', from: `${year}-01-01`, to: `${year}-12-31` }), {
-    first: null,
-    last: null,
-  })
+function yearRange(year: number, timeZone: string) {
+  return resolveRange(
+    new URLSearchParams({ range: 'custom', from: `${year}-01-01`, to: `${year}-12-31` }),
+    { first: null, last: null },
+    { timeZone },
+  )
 }
 
 export function getRewind(userId: string, year: number): Rewind | null {
@@ -58,7 +60,7 @@ function computeRewind(userId: string, year: number): Rewind | null {
   let summary = years.find((entry) => entry.year === year)
   if (!summary) return null
 
-  let range = yearRange(year)
+  let range = yearRange(year, userTimeZone(userId))
   let params = { user: userId, from: range.from, to: range.to }
   const WHERE = 'p.user_id = $user AND p.played_at >= $from AND p.played_at < $to'
 

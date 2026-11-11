@@ -102,7 +102,7 @@ export function DashboardPage(handle: Handle<DashboardProps>) {
         <p class="-mt-5 mb-6 text-sm text-ink-400">
           {range.preset === 'custom' || range.preset === 'all'
             ? range.label
-            : `${range.label} · ${formatDate(range.from)} – ${formatDate(range.to - 1)}`}
+            : `${range.label} · ${formatDate(range.from, user.timeZone)} – ${formatDate(range.to - 1, user.timeZone)}`}
         </p>
 
         <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -175,7 +175,7 @@ export function DashboardPage(handle: Handle<DashboardProps>) {
 
 
         <p class="mt-6 text-xs text-ink-500">
-          Data covers {coverage.first ? formatDate(coverage.first) : '—'} to {coverage.last ? formatDate(coverage.last) : '—'}:{' '}
+          Data covers {coverage.first ? formatDate(coverage.first, user.timeZone) : '—'} to {coverage.last ? formatDate(coverage.last, user.timeZone) : '—'}:{' '}
           {formatNumber(coverage.fromHistory)} plays from your export, {formatNumber(coverage.fromSync)} from sync.
         </p>
       </AppShell>

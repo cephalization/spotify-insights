@@ -63,6 +63,8 @@ Imports run on a Bun Worker, so a decade of history (around 300k streams, about 
 
 Both the extended format (`Streaming_History_Audio_*.json`) and the basic one-year format (`StreamingHistory_music_*.json`) are supported. Re-imports are idempotent. A play seen by both the export and the sync is stored only once.
 
+Days, hours and "today" are in each user's own time zone, which their browser reports in a cookie. When it changes (say, after a move), that user's plays are re-filed with one SQL update per daylight-saving period, about half a second for 250k plays.
+
 ## Transfers
 
 On **Transfer**, pick a source (Liked Songs, a playlist you own, your top tracks for a range, a Rewind year, or Forgotten Favorites), then either:

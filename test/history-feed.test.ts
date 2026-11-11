@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'bun:test'
 
 import { db } from '../app/lib/db.ts'
-import { cursorForDate, getHistoryPage, resolveTimeZone } from '../app/lib/history.ts'
+import { cursorForDate, getHistoryPage } from '../app/lib/history.ts'
 import { insertPlays } from '../app/lib/plays.ts'
 
 const USER = 'historian'
@@ -71,6 +71,4 @@ test('days and times follow the viewer time zone', () => {
   // Jumping to Jan 4 in New York includes the 9pm play; in UTC it falls on the next day.
   expect(getHistoryPage(USER, cursorForDate('2024-01-04', 'America/New_York'), 'America/New_York').rows).toHaveLength(1)
   expect(getHistoryPage(USER, cursorForDate('2024-01-04', 'UTC'), 'UTC').rows).toHaveLength(0)
-  expect(resolveTimeZone('Not/AZone')).toBe(Temporal.Now.timeZoneId())
-  expect(resolveTimeZone('Europe/Berlin')).toBe('Europe/Berlin')
 })

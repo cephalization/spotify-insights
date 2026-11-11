@@ -13,7 +13,7 @@ export default createController(routes.explore, {
   actions: {
     rediscover(context) {
       let user = context.auth.identity
-      let today = Temporal.Now.plainDateISO()
+      let today = Temporal.Now.plainDateISO(user.timeZone)
       return context.render(
         <RediscoverPage
           user={user}

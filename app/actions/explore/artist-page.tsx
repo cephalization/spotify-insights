@@ -4,7 +4,7 @@ import type { ArtistProfile } from '../../lib/artist.ts'
 import type { User } from '../../lib/users.ts'
 import { routes } from '../../routes.ts'
 import { RankList, StatCard, TimelineChart } from '../../ui/charts.tsx'
-import { formatDate, formatDuration, formatNumber, formatRelative, spotifyHref } from '../../ui/format.ts'
+import { formatDate, formatDuration, formatNumber, formatRelative, spotifyHref, yearOf } from '../../ui/format.ts'
 import { AppShell } from '../../ui/layout.tsx'
 import { SpotifyLink } from '../../ui/spotify-link.tsx'
 
@@ -28,7 +28,7 @@ export function ArtistPage(handle: Handle<{ user: User; artist: ArtistProfile }>
             <div class="min-w-0 flex-1">
               <p class="eyebrow">#{artist.rank} all-time</p>
               <p class="mt-2 text-lg text-ink-200">
-                First played {formatDate(artist.firstPlayed)} with “
+                First played {formatDate(artist.firstPlayed, user.timeZone)} with “
                 <SpotifyLink uri={artist.firstTrackUri} query={`${artist.firstTrack} ${artist.name}`} class="underline decoration-white/30 hover:text-brand-300">
                   {artist.firstTrack}
                 </SpotifyLink>
@@ -57,7 +57,7 @@ export function ArtistPage(handle: Handle<{ user: User; artist: ArtistProfile }>
           <StatCard
             label="Together for"
             value={`${Math.max(1, Math.round((artist.lastPlayed - artist.firstPlayed) / (365.25 * 86_400_000)))} yr`}
-            detail={`since ${new Date(artist.firstPlayed).getFullYear()}`}
+            detail={`since ${yearOf(artist.firstPlayed, user.timeZone)}`}
           />
         </div>
 

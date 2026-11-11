@@ -12,13 +12,14 @@ export default createController(routes.rewind, {
     index(context) {
       let user = context.auth.identity
       let years = getYears(user.id)
-      if (years.length === 0) return context.render(<RewindPage user={user} years={years} rewind={null} year={new Date().getFullYear()} />)
+      if (years.length === 0) return context.render(<RewindPage user={user} years={years} rewind={null} year={Temporal.Now.plainDateISO(user.timeZone).year} />)
 
       // Default to the most recent complete year once it has enough listening, else the current one.
-      let currentYear = Temporal.Now.plainDateISO().year
+      let today = Temporal.Now.plainDateISO(user.timeZone)
+      let currentYear = today.year
       let last = years.at(-1)!
       let previous = years.find((entry) => entry.year === currentYear - 1)
-      let year = last.year === currentYear && previous && Temporal.Now.plainDateISO().month < 12 ? previous.year : last.year
+      let year = last.year === currentYear && previous && today.month < 12 ? previous.year : last.year
       return redirect(routes.rewind.year.href({ year: String(year) }))
     },
 

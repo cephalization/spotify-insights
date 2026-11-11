@@ -10,6 +10,8 @@ export interface User {
   imageUrl: string | null
   lastSyncedAt: number | null
   syncCursor: number | null
+  /** IANA zone used for days, hours and "today" (the browser's; the server's until first seen). */
+  timeZone: string
 }
 
 interface UserRow {
@@ -18,6 +20,7 @@ interface UserRow {
   image_url: string | null
   last_synced_at: number | null
   sync_cursor: number | null
+  time_zone: string | null
 }
 
 function toUser(row: UserRow): User {
@@ -27,13 +30,14 @@ function toUser(row: UserRow): User {
     imageUrl: row.image_url,
     lastSyncedAt: row.last_synced_at,
     syncCursor: row.sync_cursor,
+    timeZone: row.time_zone ?? Temporal.Now.timeZoneId(),
   }
 }
 
 export function getUser(id: string): User | null {
   let row = db
     .query<UserRow, [string]>(
-      'SELECT id, display_name, image_url, last_synced_at, sync_cursor FROM users WHERE id = ?',
+      'SELECT id, display_name, image_url, last_synced_at, sync_cursor, time_zone FROM users WHERE id = ?',
     )
     .get(id)
   return row ? toUser(row) : null
@@ -42,7 +46,7 @@ export function getUser(id: string): User | null {
 export function listUsersWithTokens(): User[] {
   return db
     .query<UserRow, []>(
-      'SELECT id, display_name, image_url, last_synced_at, sync_cursor FROM users WHERE tokens IS NOT NULL',
+      'SELECT id, display_name, image_url, last_synced_at, sync_cursor, time_zone FROM users WHERE tokens IS NOT NULL',
     )
     .all()
     .map(toUser)

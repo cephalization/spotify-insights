@@ -28,7 +28,7 @@ export default createController(routes.dashboard, {
     index(context) {
       let user = context.auth.identity
       let coverage = getCoverage(user.id)
-      let range = resolveRange(context.url.searchParams, coverage)
+      let range = resolveRange(context.url.searchParams, coverage, { timeZone: user.timeZone })
       let sort: SortBy = context.url.searchParams.get('sort') === 'time' ? 'time' : 'plays'
 
       return context.render(

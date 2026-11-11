@@ -8,6 +8,7 @@ import { createFsSessionStorage } from 'remix/session-storage/fs'
 import { createMemorySessionStorage } from 'remix/session-storage/memory'
 
 import { env } from '../env.ts'
+import { setUserTimeZone, timeZoneFromCookie } from '../lib/timezone.ts'
 import { getUser, type User } from '../lib/users.ts'
 import { routes } from '../routes.ts'
 
@@ -30,10 +31,18 @@ export function sessionMiddleware() {
   return session(sessionCookie, sessionStorage)
 }
 
+/** Loads the user, adopting the browser's time zone (from the `tz` cookie) when it has changed. */
+function loadUser(userId: string, request: Request): User | null {
+  let user = getUser(userId)
+  let zone = user && timeZoneFromCookie(request)
+  if (user && zone && zone !== user.timeZone && setUserTimeZone(userId, zone)) user = { ...user, timeZone: zone }
+  return user
+}
+
 const demoScheme: AuthScheme<User> = {
   name: 'demo',
-  authenticate() {
-    let user = env.demoUser ? getUser(env.demoUser) : null
+  authenticate(context) {
+    let user = env.demoUser ? loadUser(env.demoUser, context.request) : null
     return user ? { status: 'success', identity: user } : undefined
   },
 }
@@ -46,8 +55,8 @@ export function authMiddleware() {
         read(session) {
           return (session.get('auth') as { userId: string } | undefined) ?? null
         },
-        verify(value) {
-          return getUser(value.userId)
+        verify(value, context) {
+          return loadUser(value.userId, context.request)
         },
         invalidate(session) {
           session.unset('auth')

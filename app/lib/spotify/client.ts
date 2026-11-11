@@ -2,6 +2,7 @@ import { refreshExternalAuth, type OAuthTokens } from 'remix/auth'
 
 import { isExpired, OAuthTokenError } from '../oauth.ts'
 import { clearUserTokens, getUserTokens, saveUserTokens } from '../users.ts'
+import { userTimeZone } from '../timezone.ts'
 import { activePause, bucketFor, pauseBucket } from './limits.ts'
 import { spotifyProvider } from './provider.ts'
 import type {
@@ -28,10 +29,11 @@ export class SpotifyQuotaError extends Error {
   constructor(
     public retryAfterSeconds: number | null,
     public until?: number,
+    timeZone?: string,
   ) {
     super(
       until
-        ? `Spotify's daily API limit for this app is used up; paused until ${new Date(until).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}.`
+        ? `Spotify's daily API limit for this app is used up; paused until ${new Date(until).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone })}.`
         : 'Spotify API quota exceeded for this developer account. Try again later.',
     )
   }
@@ -116,7 +118,7 @@ export function createSpotifyClient(userId: string, fetchImpl: typeof fetch = fe
     // Don't spend requests on an endpoint Spotify has already said is over quota.
     let bucket = bucketFor(url)
     let paused = activePause(bucket)
-    if (paused) throw new SpotifyQuotaError(Math.ceil((paused.until - Date.now()) / 1000), paused.until)
+    if (paused) throw new SpotifyQuotaError(Math.ceil((paused.until - Date.now()) / 1000), paused.until, userTimeZone(userId))
 
     let response = await fetchImpl(url, {
       method: body === undefined ? 'GET' : 'POST',
@@ -135,7 +137,7 @@ export function createSpotifyClient(userId: string, fetchImpl: typeof fetch = fe
       let reason = error?.reason ?? error?.error?.reason ?? null
       if (reason === 'QUOTA_EXCEEDED' || /quota/i.test(error?.error?.message ?? '')) {
         let pause = pauseBucket(bucket, retryAfter, 'QUOTA_EXCEEDED')
-        throw new SpotifyQuotaError(retryAfter, pause.until)
+        throw new SpotifyQuotaError(retryAfter, pause.until, userTimeZone(userId))
       }
       // Ordinary rolling-window rate limit: wait it out once if the wait is short.
       if (attempt < 3 && retryAfter !== null && retryAfter <= 15) {
@@ -144,7 +146,7 @@ export function createSpotifyClient(userId: string, fetchImpl: typeof fetch = fe
       }
       // A long wait means a cap, not a burst: stop calling this endpoint until it's over.
       let pause = pauseBucket(bucket, retryAfter ?? 60, reason ?? 'rate limit')
-      throw new SpotifyQuotaError(retryAfter, pause.until)
+      throw new SpotifyQuotaError(retryAfter, pause.until, userTimeZone(userId))
     }
 
     if (!response.ok) {

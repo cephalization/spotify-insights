@@ -1,5 +1,6 @@
 import { bumpDataVersion } from './cache.ts'
 import { db } from './db.ts'
+import { userTimeZone } from './timezone.ts'
 
 export interface NewPlay {
   playedAt: number
@@ -42,7 +43,7 @@ const insertPlay = db.query(
 
 /** Inserts plays in one transaction and returns how many were new. */
 export function insertPlays(userId: string, source: 'history' | 'sync', plays: NewPlay[]): number {
-  let timeZone = Temporal.Now.timeZoneId()
+  let timeZone = userTimeZone(userId)
   return db.transaction(() => {
     let inserted = 0
     let claimed = new Set<number>()

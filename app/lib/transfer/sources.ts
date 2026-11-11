@@ -1,5 +1,6 @@
 import { getTrackIsrc, upsertTrack } from '../catalog.ts'
 import { resolveRange } from '../range.ts'
+import { userTimeZone } from '../timezone.ts'
 import { createSpotifyClient, idFromUri, SpotifyApiError, type SpotifyClient } from '../spotify/client.ts'
 import type { SpotifyTrack } from '../spotify/types.ts'
 import { getTopTracks } from '../stats.ts'
@@ -63,7 +64,7 @@ export function describeSource(source: TransferSource, userId?: string): string 
     case 'top': {
       if (source.title) return source.title
       let label = userId
-        ? resolveRange(rangeSearch(source), getCoverage(userId)).label
+        ? resolveRange(rangeSearch(source), getCoverage(userId), { timeZone: userTimeZone(userId) }).label
         : source.range
       return `Top ${source.limit} tracks · ${label}`
     }
@@ -108,7 +109,7 @@ export async function loadSourceTracks(
       return tracks.map(fromSpotify)
     }
     case 'top': {
-      let range = resolveRange(rangeSearch(source), getCoverage(userId))
+      let range = resolveRange(rangeSearch(source), getCoverage(userId), { timeZone: userTimeZone(userId) })
       return getTopTracks(userId, range, 'plays', source.limit).map((item) => ({
         name: item.name,
         artists: item.subtitle ? item.subtitle.split(', ') : [],

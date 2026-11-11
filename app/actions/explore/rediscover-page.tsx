@@ -74,7 +74,7 @@ export function RediscoverPage(handle: Handle<{ user: User; forgotten: Forgotten
                         <p class="font-semibold text-ink-200">
                           {formatNumber(track.plays)} plays <span class="font-normal text-ink-500">· peak {track.peakYear}</span>
                         </p>
-                        <p class="text-ink-500" title={formatDate(track.lastPlayed)}>
+                        <p class="text-ink-500" title={formatDate(track.lastPlayed, user.timeZone)}>
                           last played {formatRelative(track.lastPlayed)}
                         </p>
                       </div>

@@ -20,6 +20,11 @@ export function formatMinutes(ms: number) {
 
 const relative = new Intl.RelativeTimeFormat('en-US', { numeric: 'auto' })
 
+/** Calendar year of an instant in a time zone. */
+export function yearOf(ms: number, timeZone: string) {
+  return Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(timeZone).year
+}
+
 export function formatRelative(ms: number, now = Date.now()) {
   let seconds = Math.round((ms - now) / 1000)
   let units: [Intl.RelativeTimeFormatUnit, number][] = [
@@ -33,8 +38,8 @@ export function formatRelative(ms: number, now = Date.now()) {
   return 'just now'
 }
 
-export function formatDate(ms: number) {
-  return new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+export function formatDate(ms: number, timeZone?: string) {
+  return new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone })
 }
 
 const LINKABLE_URI = /^spotify:(track|album|artist|playlist):([A-Za-z0-9]+)$/

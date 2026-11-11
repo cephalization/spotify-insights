@@ -5,7 +5,7 @@ import type { DataCoverage, ImportSummary } from '../../lib/plays.ts'
 import type { User } from '../../lib/users.ts'
 import { routes } from '../../routes.ts'
 import { StatCard } from '../../ui/charts.tsx'
-import { formatDate, formatNumber, formatRelative } from '../../ui/format.ts'
+import { formatDate, formatNumber, formatRelative, yearOf } from '../../ui/format.ts'
 import { AppShell, Notice } from '../../ui/layout.tsx'
 import { EnrichProgress } from '../../ui/public/enrich-progress.tsx'
 import { PendingForm } from '../../ui/public/pending-form.tsx'
@@ -43,8 +43,8 @@ export function DataPage(handle: Handle<DataPageProps>) {
           <StatCard label="From sync" value={formatNumber(coverage.fromSync)} />
           <StatCard
             label="Coverage"
-            value={coverage.first ? String(new Date(coverage.first).getFullYear()) : '—'}
-            detail={coverage.first && coverage.last ? `${formatDate(coverage.first)} – ${formatDate(coverage.last)}` : 'No data yet'}
+            value={coverage.first ? String(yearOf(coverage.first, user.timeZone)) : '—'}
+            detail={coverage.first && coverage.last ? `${formatDate(coverage.first, user.timeZone)} – ${formatDate(coverage.last, user.timeZone)}` : 'No data yet'}
           />
         </div>
 

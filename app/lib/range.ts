@@ -1,5 +1,5 @@
-// Date ranges for the dashboard, computed with Temporal (native in Bun 1.4) in the server's local
-// time zone so "this week" and day buckets line up with when you actually listened.
+// Date ranges for the dashboard, computed with Temporal (native in Bun 1.4) in the user's time zone
+// so "this week" and day buckets line up with when they actually listened.
 
 export const RANGE_PRESETS = {
   '4w': 'Last 4 weeks',
@@ -26,17 +26,6 @@ export interface DateRange {
   bucket: Bucket
 }
 
-function zone() {
-  return Temporal.Now.timeZoneId()
-}
-
-function startOfDay(date: Temporal.PlainDate) {
-  return date.toZonedDateTime({ timeZone: zone() }).epochMilliseconds
-}
-
-function toPlainDate(ms: number) {
-  return Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(zone()).toPlainDate()
-}
 
 function parseDate(value: string | null): Temporal.PlainDate | null {
   if (!value) return null
@@ -50,8 +39,12 @@ function parseDate(value: string | null): Temporal.PlainDate | null {
 export function resolveRange(
   params: URLSearchParams,
   bounds: { first: number | null; last: number | null },
-  today = Temporal.Now.plainDateISO(zone()),
+  { timeZone = Temporal.Now.timeZoneId(), today }: { timeZone?: string; today?: Temporal.PlainDate } = {},
 ): DateRange {
+  today ??= Temporal.Now.plainDateISO(timeZone)
+  let startOfDay = (date: Temporal.PlainDate) => date.toZonedDateTime({ timeZone }).epochMilliseconds
+  let toPlainDate = (ms: number) => Temporal.Instant.fromEpochMilliseconds(ms).toZonedDateTimeISO(timeZone).toPlainDate()
+
   let preset = (params.get('range') ?? '4w') as RangePreset
   if (!(preset in RANGE_PRESETS)) preset = '4w'
 

@@ -4,9 +4,14 @@ import type { HistoryPage as HistoryPageData } from '../../lib/history.ts'
 import type { DataCoverage } from '../../lib/plays.ts'
 import type { User } from '../../lib/users.ts'
 import { routes } from '../../routes.ts'
-import { formatDate, formatNumber } from '../../ui/format.ts'
+import { formatNumber } from '../../ui/format.ts'
 import { AppShell, EmptyState } from '../../ui/layout.tsx'
 import { HistoryFeed } from './public/history-feed.tsx'
+
+export const TIME_ZONE_COOKIE = 'tz'
+
+const formatDay = (day: string | undefined) =>
+  day ? Temporal.PlainDate.from(day).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''
 
 interface HistoryPageProps {
   user: User
@@ -15,11 +20,14 @@ interface HistoryPageProps {
   /** YYYY-MM-DD when jumped to a date. */
   from: string | null
   years: number[]
+  /** The zone the page was rendered in. */
+  timeZone: string
+  range: { min: string; max: string } | null
 }
 
 export function HistoryPage(handle: Handle<HistoryPageProps>) {
   return () => {
-    let { user, coverage, page, from, years } = handle.props
+    let { user, coverage, page, from, years, timeZone, range } = handle.props
     let index = routes.history.index.href()
 
     if (!coverage.total) {
@@ -36,7 +44,7 @@ export function HistoryPage(handle: Handle<HistoryPageProps>) {
     return (
       <AppShell user={user} section="history" title="History">
         <p class="-mt-5 mb-6 max-w-2xl text-sm text-ink-400">
-          Every play, newest first: {formatNumber(coverage.total)} since {formatDate(coverage.first!)}. Keep scrolling to go back in time.
+          Every play, newest first: {formatNumber(coverage.total)} since {formatDay(range?.min)}. Keep scrolling to go back in time.
         </p>
 
         {/* Jumps reload the page so the feed starts fresh from the chosen date. */}
@@ -50,8 +58,8 @@ export function HistoryPage(handle: Handle<HistoryPageProps>) {
               type="date"
               name="date"
               defaultValue={from ?? ''}
-              min={new Date(coverage.first!).toISOString().slice(0, 10)}
-              max={new Date(coverage.last!).toISOString().slice(0, 10)}
+              min={range?.min}
+              max={range?.max}
               class="rounded-lg border border-white/10 bg-ink-900 px-2 py-1 text-sm [color-scheme:dark]"
             />
             <button type="submit" class="btn-ghost py-1 text-sm">
@@ -77,10 +85,16 @@ export function HistoryPage(handle: Handle<HistoryPageProps>) {
         </div>
 
         {page.rows.length === 0 ? (
-          <EmptyState title="Nothing before this date">Your history starts on {formatDate(coverage.first!)}.</EmptyState>
+          <EmptyState title="Nothing before this date">Your history starts on {formatDay(range?.min)}.</EmptyState>
         ) : (
           <div class="card px-4 py-2 sm:px-6">
-            <HistoryFeed pageUrl={routes.history.page.href()} initial={page} />
+            <HistoryFeed
+              pageUrl={routes.history.page.href()}
+              initial={page}
+              timeZone={timeZone}
+              from={from}
+              cookieName={TIME_ZONE_COOKIE}
+            />
           </div>
         )}
       </AppShell>

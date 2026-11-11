@@ -35,7 +35,6 @@ export interface HistoryPage {
 interface PlayRow {
   id: number
   playedAt: number
-  day: string
   trackUri: string | null
   trackName: string
   artistName: string
@@ -52,7 +51,7 @@ interface PlayRow {
 
 const query = () =>
   db.query<PlayRow, [string, number, number, number]>(
-    `SELECT p.id, p.played_at AS playedAt, p.local_day AS day, p.track_uri AS trackUri, p.track_name AS trackName,
+    `SELECT p.id, p.played_at AS playedAt, p.track_uri AS trackUri, p.track_name AS trackName,
             p.artist_name AS artistName, p.album_name AS albumName, p.ms_played AS msPlayed,
             p.ms_played_estimated AS estimated, p.skipped, p.context_type AS contextType, p.context_uri AS contextUri,
             c.name AS contextName, t.image_url AS imageUrl, t.album_uri AS albumUri
@@ -70,12 +69,22 @@ export function parseCursor(value: string | null): [number, number] {
   return match ? [Number(match[1]), Number(match[2])] : [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]
 }
 
-/** Cursor that starts at the end of a calendar day (in the server's time zone). */
-export function cursorForDate(value: string | null): string | null {
+/** The viewer's IANA time zone if it's valid, otherwise the server's. */
+export function resolveTimeZone(value: string | null | undefined): string {
+  if (value) {
+    try {
+      return Temporal.Now.zonedDateTimeISO(value).timeZoneId
+    } catch {}
+  }
+  return Temporal.Now.timeZoneId()
+}
+
+/** Cursor that starts at the end of a calendar day in the viewer's time zone. */
+export function cursorForDate(value: string | null, timeZone = Temporal.Now.timeZoneId()): string | null {
   if (!value) return null
   try {
     let date = Temporal.PlainDate.from(value)
-    let end = date.add({ days: 1 }).toZonedDateTime({ timeZone: Temporal.Now.timeZoneId() }).epochMilliseconds
+    let end = date.add({ days: 1 }).toZonedDateTime({ timeZone }).epochMilliseconds
     return `${end}.0`
   } catch {
     return null
@@ -99,24 +108,32 @@ function clock(ms: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
-export function getHistoryPage(userId: string, cursor: string | null, limit = HISTORY_PAGE_SIZE): HistoryPage {
+/**
+ * Days and times are computed in the viewer's time zone from the play's instant, not from the stored
+ * local_day (which is in the server's zone), so a play at 11pm in New York isn't filed under tomorrow.
+ */
+export function getHistoryPage(
+  userId: string,
+  cursor: string | null,
+  timeZone = Temporal.Now.timeZoneId(),
+  limit = HISTORY_PAGE_SIZE,
+): HistoryPage {
   let [before, beforeId] = parseCursor(cursor)
   // One extra row tells us whether an older page exists.
   let plays = query().all(userId, before, beforeId, limit + 1)
   let more = plays.length > limit
   if (more) plays = plays.slice(0, limit)
-  let zone = Temporal.Now.timeZoneId()
 
   let rows = plays.map((play): HistoryRow => {
     let search = `${play.trackName} ${play.artistName}`
     let album = play.albumName ?? null
+    let local = Temporal.Instant.fromEpochMilliseconds(play.playedAt).toZonedDateTimeISO(timeZone)
+    let day = local.toPlainDate().toString()
     return {
       id: play.id,
-      day: play.day,
-      dayLabel: dayLabel(play.day),
-      time: Temporal.Instant.fromEpochMilliseconds(play.playedAt)
-        .toZonedDateTimeISO(zone)
-        .toLocaleString('en-US', { hour: 'numeric', minute: '2-digit' }),
+      day,
+      dayLabel: dayLabel(day),
+      time: local.toLocaleString('en-US', { hour: 'numeric', minute: '2-digit' }),
       trackName: play.trackName,
       trackHref: spotifyHref(play.trackUri, search),
       artistName: play.artistName,

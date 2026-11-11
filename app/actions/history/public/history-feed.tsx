@@ -25,6 +25,7 @@ export interface FeedRow {
 interface FeedPage {
   rows: FeedRow[]
   next: string | null
+  timeZone?: string
 }
 
 /** Start loading when the bottom of the list is within this many pixels of the viewport. */
@@ -81,11 +82,24 @@ function Row(handle: Handle<{ row: FeedRow }>) {
 
 export const HistoryFeed = clientEntry(
   import.meta.url,
-  function HistoryFeed(handle: Handle<{ pageUrl: string; initial: FeedPage }>) {
+  function HistoryFeed(
+    handle: Handle<{ pageUrl: string; initial: FeedPage; timeZone: string; from: string | null; cookieName: string }>,
+  ) {
     let rows = [...handle.props.initial.rows]
     let next = handle.props.initial.next
     let loading = false
     let failed = false
+    // Times and day groupings follow the browser's zone, not the server's.
+    let timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+    async function fetchPage(params: Record<string, string>) {
+      let url = new URL(handle.props.pageUrl, location.href)
+      url.searchParams.set('tz', timeZone)
+      for (let [key, value] of Object.entries(params)) url.searchParams.set(key, value)
+      let response = await fetch(url, { signal: handle.signal, headers: { accept: 'application/json' } })
+      if (!response.ok) throw new Error(String(response.status))
+      return (await response.json()) as FeedPage
+    }
 
     async function loadMore() {
       if (loading || !next || handle.signal.aborted) return
@@ -93,11 +107,7 @@ export const HistoryFeed = clientEntry(
       failed = false
       handle.update()
       try {
-        let url = new URL(handle.props.pageUrl, location.href)
-        url.searchParams.set('cursor', next)
-        let response = await fetch(url, { signal: handle.signal, headers: { accept: 'application/json' } })
-        if (!response.ok) throw new Error(String(response.status))
-        let page = (await response.json()) as FeedPage
+        let page = await fetchPage({ cursor: next })
         rows.push(...page.rows)
         next = page.next
       } catch {
@@ -116,7 +126,25 @@ export const HistoryFeed = clientEntry(
       if (remaining < PREFETCH_PX) void loadMore()
     }
 
-    handle.queueTask(() => {
+    handle.queueTask(async () => {
+      // Server renders read this cookie, so later visits are right on first paint.
+      document.cookie = `${handle.props.cookieName}=${encodeURIComponent(timeZone)}; path=/; max-age=31536000; samesite=lax`
+
+      if (timeZone !== handle.props.timeZone) {
+        // First visit (no cookie yet) or the browser moved zones: redo the first page in this zone.
+        loading = true
+        handle.update()
+        try {
+          let page = await fetchPage(handle.props.from ? { date: handle.props.from } : {})
+          rows = [...page.rows]
+          next = page.next
+        } catch {
+          if (handle.signal.aborted) return
+        }
+        loading = false
+        await handle.update()
+      }
+
       let options = { passive: true, signal: handle.signal }
       window.addEventListener('scroll', check, options)
       window.addEventListener('resize', check, options)

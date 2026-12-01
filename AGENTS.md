@@ -1,6 +1,6 @@
 # Spotify Insights Agent Guide
 
-Bun 1.4 + Remix 3 app. See README.md for product context and Spotify API constraints.
+Bun 1.4 + Remix 3 app. See README.md for setup and docs/details.md for product context and Spotify API constraints.
 
 ## Commands
 

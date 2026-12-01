@@ -70,3 +70,7 @@ bun run typecheck
 ```
 
 OAuth tokens are encrypted at rest with a key derived from `SESSION_SECRET`. Changing the secret signs everyone out.
+
+## License
+
+[MIT](LICENSE)

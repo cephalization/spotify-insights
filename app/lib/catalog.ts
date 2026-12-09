@@ -7,12 +7,12 @@ import type { SpotifyPlaylist, SpotifyTrack } from './spotify/types.ts'
 // to call Spotify while rendering.
 
 const upsertTrackQuery = db.query(
-  `INSERT INTO tracks (uri, name, artist_name, artist_uri, album_name, album_uri, isrc, duration_ms, image_url, enriched_at)
-   VALUES ($uri, $name, $artist, $artistUri, $album, $albumUri, $isrc, $duration, $image, $now)
+  `INSERT INTO tracks (uri, name, artist_name, artist_uri, album_name, album_uri, isrc, duration_ms, image_url, release_date, enriched_at)
+   VALUES ($uri, $name, $artist, $artistUri, $album, $albumUri, $isrc, $duration, $image, $released, $now)
    ON CONFLICT (uri) DO UPDATE SET
      name = $name, artist_name = $artist, artist_uri = $artistUri, album_name = $album,
      album_uri = $albumUri, isrc = coalesce($isrc, isrc), duration_ms = $duration,
-     image_url = coalesce($image, image_url), enriched_at = $now`,
+     image_url = coalesce($image, image_url), release_date = coalesce($released, release_date), enriched_at = $now`,
 )
 
 export function upsertTrack(track: SpotifyTrack) {
@@ -26,6 +26,7 @@ export function upsertTrack(track: SpotifyTrack) {
     isrc: track.external_ids?.isrc ?? null,
     duration: track.duration_ms,
     image: pickImage(track.album?.images, 64),
+    released: track.album?.release_date ?? null,
     now: Date.now(),
   })
   bumpDataVersion()

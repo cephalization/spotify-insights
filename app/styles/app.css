@@ -41,6 +41,31 @@
       translate: 0 8px;
     }
   }
+
+  /* Now-playing equalizer bars. */
+  --animate-eq: eq 900ms ease-in-out infinite;
+
+  @keyframes eq {
+    0%,
+    100% {
+      scale: 1 0.25;
+    }
+    50% {
+      scale: 1 1;
+    }
+  }
+
+  /* Now-playing progress: one linear run over the song (duration and offset set inline). */
+  --animate-np-progress: np-progress 1s linear both;
+
+  @keyframes np-progress {
+    from {
+      scale: 0 1;
+    }
+    to {
+      scale: 1 1;
+    }
+  }
 }
 
 @layer base {
@@ -68,6 +93,30 @@
 /* Cross-document view transitions smooth over full-document navigations (downloads, OAuth redirects). */
 @view-transition {
   navigation: auto;
+}
+
+/* The now-playing badge morphs into the full-screen player: the panel and the cover art each move as
+   one piece (see app/ui/public/now-playing.tsx). */
+::view-transition-group(np-shell),
+::view-transition-group(np-art) {
+  animation-duration: 480ms;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+::view-transition-group(np-shell) {
+  overflow: clip;
+  border-radius: 1rem;
+}
+
+::view-transition-old(np-shell),
+::view-transition-new(np-shell) {
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+::view-transition-group(np-art) {
+  z-index: 1;
 }
 
 @utility card {

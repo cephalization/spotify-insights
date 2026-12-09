@@ -96,7 +96,7 @@ export function getArtistProfile(userId: string, name: string): ArtistProfile | 
       firstTrack: first.track,
       firstTrackUri: first.uri,
       rank,
-      months: fillMonths(months),
+      months: fillMonths(months, (key) => ({ key, ms: 0 })),
       topTracks,
       topAlbums,
     }
@@ -104,15 +104,15 @@ export function getArtistProfile(userId: string, name: string): ArtistProfile | 
 }
 
 /** Continuous month series from the first to the last month with plays. */
-function fillMonths(rows: { key: string; ms: number }[]) {
+export function fillMonths<T extends { key: string }>(rows: T[], empty: (key: string) => T): T[] {
   if (rows.length === 0) return []
-  let byKey = new Map(rows.map((row) => [row.key, row.ms]))
+  let byKey = new Map(rows.map((row) => [row.key, row]))
   let cursor = Temporal.PlainYearMonth.from(rows[0]!.key)
   let end = Temporal.PlainYearMonth.from(rows.at(-1)!.key)
-  let result: { key: string; ms: number }[] = []
+  let result: T[] = []
   while (Temporal.PlainYearMonth.compare(cursor, end) <= 0) {
     let key = cursor.toString()
-    result.push({ key, ms: byKey.get(key) ?? 0 })
+    result.push(byKey.get(key) ?? empty(key))
     cursor = cursor.add({ months: 1 })
   }
   return result

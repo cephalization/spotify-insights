@@ -6,6 +6,7 @@ import { userTimeZone } from '../timezone.ts'
 import { activePause, bucketFor, pauseBucket } from './limits.ts'
 import { spotifyProvider } from './provider.ts'
 import type {
+  CurrentlyPlaying,
   Paging,
   PlaylistItem,
   RecentlyPlayedResponse,
@@ -54,6 +55,8 @@ export interface SpotifyClient {
   paginate<T>(path: string, params?: Record<string, string | number | undefined>, max?: number): Promise<T[]>
   me(): Promise<{ id: string; display_name: string | null }>
   recentlyPlayed(afterMs?: number | null): Promise<RecentlyPlayedResponse>
+  /** What's playing right now, or null when nothing is. */
+  currentlyPlaying(): Promise<CurrentlyPlaying | null>
   topTracks(range: TimeRange, limit?: number): Promise<SpotifyTrack[]>
   topArtists(range: TimeRange, limit?: number): Promise<SpotifyArtist[]>
   track(id: string): Promise<SpotifyTrack>
@@ -153,6 +156,8 @@ export function createSpotifyClient(userId: string, fetchImpl: typeof fetch = fe
       let detail = await response.text()
       throw new SpotifyApiError(response.status, `Spotify ${response.status} for ${url}: ${detail}`)
     }
+    // No Content: e.g. currently-playing with nothing playing.
+    if (response.status === 204) return null as T
     return (await response.json()) as T
   }
 
@@ -182,6 +187,8 @@ export function createSpotifyClient(userId: string, fetchImpl: typeof fetch = fe
 
     recentlyPlayed: (afterMs) =>
       client.get('/me/player/recently-played', { limit: 50, after: afterMs ?? undefined }),
+
+    currentlyPlaying: () => client.get('/me/player/currently-playing', { additional_types: 'track' }),
 
     topTracks: async (range, limit = 50) =>
       (await client.get<Paging<SpotifyTrack>>('/me/top/tracks', { time_range: range, limit })).items,

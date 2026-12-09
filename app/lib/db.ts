@@ -142,6 +142,30 @@ const migrations = [
   -- The user's IANA time zone (from their browser). plays.local_* are kept in this zone.
   ALTER TABLE users ADD COLUMN time_zone TEXT;
   `,
+  /* sql */ `
+  -- Album release date (YYYY, YYYY-MM or YYYY-MM-DD, as Spotify reports it) for the now-playing view.
+  ALTER TABLE tracks ADD COLUMN release_date TEXT;
+
+  -- Which of the user's own playlists contain which tracks (see lib/playlist-index.ts). Only playlists
+  -- the user owns or collaborates on are readable in Dev Mode.
+  CREATE TABLE user_playlists (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    uri TEXT NOT NULL,
+    name TEXT NOT NULL,
+    image_url TEXT,
+    snapshot_id TEXT,                  -- unchanged snapshot = items don't need re-reading
+    indexed_at INTEGER,                -- null until its items have been read
+    PRIMARY KEY (user_id, uri)
+  );
+  CREATE TABLE playlist_tracks (
+    user_id TEXT NOT NULL,
+    playlist_uri TEXT NOT NULL,
+    track_uri TEXT NOT NULL,
+    PRIMARY KEY (user_id, playlist_uri, track_uri),
+    FOREIGN KEY (user_id, playlist_uri) REFERENCES user_playlists (user_id, uri) ON DELETE CASCADE
+  ) WITHOUT ROWID;
+  CREATE INDEX playlist_tracks_track ON playlist_tracks (user_id, track_uri);
+  `,
 ]
 
 export type DB = Database

@@ -16,9 +16,13 @@ const KEY = 'spotify_pause:'
 /** No Retry-After on a quota error: try again after the next UTC midnight (one probe a day). */
 const FALLBACK_RESET_UTC_HOUR = 1
 
-/** "/v1/tracks/abc" → "tracks", "/v1/me/player/recently-played" → "me/player". */
+/**
+ * "/v1/tracks/abc" → "tracks", "/v1/me/player/recently-played" → "me/player". The now-playing poll gets
+ * its own bucket so a rate limit there can never pause the recently-played sync.
+ */
 export function bucketFor(url: string) {
   let parts = new URL(url).pathname.replace(/^\/v1\//, '').split('/')
+  if (parts[0] === 'me' && parts[1] === 'player' && parts[2] === 'currently-playing') return 'me/player/currently-playing'
   return parts[0] === 'me' && parts[1] ? `me/${parts[1]}` : (parts[0] ?? '')
 }
 

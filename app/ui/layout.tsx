@@ -1,8 +1,10 @@
 import type { Handle, RemixNode } from 'remix/component'
 
 import { Document } from '../actions/document.tsx'
+import { nextPollMs, peekNowPlaying } from '../lib/now-playing.ts'
 import type { User } from '../lib/users.ts'
 import { routes } from '../routes.ts'
+import { NowPlayingBadge } from './public/now-playing.tsx'
 
 export type Section = 'dashboard' | 'history' | 'rewind' | 'rediscover' | 'spotify-top' | 'data' | 'transfer'
 
@@ -98,12 +100,27 @@ export function AppShell(
               {children}
             </main>
 
-            <footer class="border-t border-white/5 py-6 text-xs text-ink-500">
+            <footer class="border-t border-white/5 pt-6 pb-28 text-xs text-ink-500">
               Your listening data lives in this app's own SQLite database, not with a third party. Built with Bun and Remix 3.
             </footer>
           </div>
         </div>
+        <NowPlayingNow user={user} />
       </Document>
+    )
+  }
+}
+
+/** The floating now-playing badge. The first render never waits on Spotify; the island polls from there. */
+function NowPlayingNow(handle: Handle<{ user: User }>) {
+  return () => {
+    let nowPlaying = peekNowPlaying(handle.props.user.id)
+    return (
+      <NowPlayingBadge
+        statusUrl={routes.nowPlaying.status.href()}
+        loginHref={routes.auth.login.href()}
+        initial={{ nowPlaying, pollMs: nextPollMs(nowPlaying) }}
+      />
     )
   }
 }

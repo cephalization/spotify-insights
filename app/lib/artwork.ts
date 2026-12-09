@@ -54,6 +54,13 @@ export function smallCover(thumbnailUrl: string) {
   return `https://i.scdn.co/image/${hash.replace(/^ab67616d00001e02/, 'ab67616d00004851')}`
 }
 
+/** The 640px rendition of a Spotify album cover URL (any size), for full-screen views. */
+export function largeCover(url: string | null): string | null {
+  if (!url) return null
+  let match = url.match(/^https:\/\/i\.scdn\.co\/image\/ab67616d0000(?:4851|1e02|b273)([0-9a-f]{24})$/)
+  return match ? `https://i.scdn.co/image/ab67616d0000b273${match[1]}` : url
+}
+
 const saveArtwork = () =>
   db.query(
     `INSERT INTO tracks (uri, name, artist_name, album_name, image_url, art_checked_at)

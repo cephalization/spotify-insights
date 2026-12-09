@@ -9,8 +9,12 @@ const TOKEN_URL = 'https://accounts.spotify.com/api/token'
 
 export const PLAYLIST_WRITE_SCOPE = 'playlist-modify-private'
 
+/** The live now-playing badge. Accounts connected before it existed are asked to reconnect. */
+export const NOW_PLAYING_SCOPE = 'user-read-currently-playing'
+
 export const SPOTIFY_SCOPES = [
   'user-read-recently-played',
+  NOW_PLAYING_SCOPE,
   'user-top-read',
   'user-library-read',
   'playlist-read-private',

@@ -88,6 +88,8 @@ export interface SpotifyPlaylist {
   public?: boolean | null
   images?: SpotifyImage[] | null
   owner: { id: string; display_name?: string | null }
+  /** Changes whenever the playlist's items change. */
+  snapshot_id?: string
   /** Renamed from `tracks` in February 2026; keep both for older apps / extended quota. */
   items?: { total: number }
   tracks?: { total: number }
@@ -106,3 +108,13 @@ export interface SavedTrack {
 }
 
 export type TimeRange = 'short_term' | 'medium_term' | 'long_term'
+
+/** GET /me/player/currently-playing. Spotify answers 204 (here: null) when nothing is playing. */
+export interface CurrentlyPlaying {
+  timestamp: number
+  progress_ms: number | null
+  is_playing: boolean
+  currently_playing_type: 'track' | 'episode' | 'ad' | 'unknown'
+  item: SpotifyTrack | SpotifyEpisode | null
+  context: SpotifyContext | null
+}

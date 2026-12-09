@@ -26,6 +26,11 @@ export const routes = route({
     page: get('/history/page.json'),
   },
 
+  nowPlaying: {
+    // Polled by the floating badge (app/ui/public/now-playing.tsx).
+    status: get('/now-playing.json'),
+  },
+
   explore: {
     rediscover: get('/rediscover'),
     artist: get('/artists/:name'),

@@ -2,6 +2,12 @@ import type { Handle, RemixNode } from 'remix/component'
 import { ImportMap } from 'remix/component/server'
 
 import { scriptEntry } from '../assets.ts'
+import { isProduction } from '../env.ts'
+
+// /app.css is served with a one-hour cache, so its URL carries a hash of the built file: a deploy
+// that changes the styles changes the URL, and nobody gets new markup with yesterday's CSS. The file
+// is built before the server starts (`bun run start`); in development it's served no-cache instead.
+const stylesheet = isProduction ? `/app.css?v=${Bun.hash(await Bun.file('public/app.css').bytes()).toString(36)}` : '/app.css'
 
 export interface DocumentProps {
   children?: RemixNode
@@ -21,7 +27,7 @@ export function Document(handle: Handle<DocumentProps>) {
           <meta name="viewport" content="width=device-width, initial-scale=1" />
           <meta name="color-scheme" content="dark" />
           <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-          <link rel="stylesheet" href="/app.css" />
+          <link rel="stylesheet" href={stylesheet} />
           <title>{title ? `${title} · Spotify Insights` : 'Spotify Insights'}</title>
           {head}
           <ImportMap value={importMap} />

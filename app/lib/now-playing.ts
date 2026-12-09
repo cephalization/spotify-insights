@@ -286,8 +286,33 @@ export interface TrackStory {
     firstTrackUri: string | null
   } | null
   album: { name: string; plays: number; tracksHeard: number } | null
+  /** This song among everything you've played by its artist. */
+  artistSongs: ArtistSongs | null
   releaseDate: string | null
 }
+
+export interface ArtistSongs {
+  /** Distinct songs (by title) you've played by the artist. */
+  total: number
+  /** This song's place among them by plays; null if you haven't played it yet. */
+  rank: number | null
+  /** Share of the artist's plays that are this song, 0–1. */
+  share: number
+  artistPlays: number
+  /** Their songs you've played exactly once. */
+  playedOnce: number
+  /** The top few songs by plays, plus this one if it isn't among them. */
+  top: { name: string; uri: string | null; plays: number; current: boolean }[]
+  /** One song is 80%+ of your plays of this artist (with at least 5 plays). */
+  oneSongArtist: boolean
+  /** How many artists in your library are like that. */
+  oneSongArtists: number
+}
+
+/** One song at least this share of an artist's plays makes a "one-song artist". */
+const ONE_SONG_SHARE = 0.8
+const ONE_SONG_MIN_PLAYS = 5
+const ARTIST_TOP_SONGS = 6
 
 type StoryParams = { user: string; uri: string | null; name: string; artist: string }
 
@@ -375,6 +400,7 @@ function computeStory(userId: string, track: NowPlayingTrack): Omit<TrackStory, 
     .all(params)
 
   let artist = getArtistProfile(userId, track.artist)
+  let artistSongs = getArtistSongs(userId, track)
 
   let album = track.album
     ? db
@@ -426,6 +452,7 @@ function computeStory(userId: string, track: NowPlayingTrack): Omit<TrackStory, 
         }
       : null,
     album: album && album.plays > 0 ? { name: track.album!, ...album } : null,
+    artistSongs,
     releaseDate,
   }
 }
@@ -442,6 +469,59 @@ export function longestStreak(days: string[]) {
     previous = date
   }
   return best
+}
+
+/**
+ * The song against the rest of the artist's songs you've played. Songs are grouped by title (case
+ * folded), so a single, its album version and a URI-less export play count as one song.
+ */
+function getArtistSongs(userId: string, track: NowPlayingTrack): ArtistSongs | null {
+  let songs = db
+    .query<{ key: string; name: string; uri: string | null; plays: number }, { user: string; artist: string }>(
+      `SELECT lower(track_name) AS key, max(track_name) AS name, max(track_uri) AS uri,
+              count(*) FILTER (WHERE ms_played >= ${MIN_STREAM_MS}) AS plays
+       FROM plays WHERE user_id = $user AND artist_name = $artist
+       GROUP BY key HAVING plays > 0 ORDER BY plays DESC, name`,
+    )
+    .all({ user: userId, artist: track.artist })
+  if (!songs.length) return null
+
+  let currentKey = track.name.toLowerCase()
+  let index = songs.findIndex((song) => song.key === currentKey)
+  let artistPlays = songs.reduce((sum, song) => sum + song.plays, 0)
+  let current = index >= 0 ? songs[index]! : null
+  let share = current ? current.plays / artistPlays : 0
+  let top = songs.slice(0, ARTIST_TOP_SONGS).map((song) => ({ name: song.name, uri: song.uri, plays: song.plays, current: song.key === currentKey }))
+  if (current && index >= ARTIST_TOP_SONGS) top.push({ name: current.name, uri: current.uri, plays: current.plays, current: true })
+
+  return {
+    total: songs.length,
+    rank: index >= 0 ? index + 1 : null,
+    share,
+    artistPlays,
+    playedOnce: songs.filter((song) => song.plays === 1).length,
+    top,
+    oneSongArtist: artistPlays >= ONE_SONG_MIN_PLAYS && share >= ONE_SONG_SHARE,
+    oneSongArtists: oneSongArtistCount(userId),
+  }
+}
+
+/** Artists where one song is most of what you've played by them. One grouped scan, memoized. */
+function oneSongArtistCount(userId: string): number {
+  return memo(`one-song-artists:${userId}`, () => {
+    let row = db
+      .query<{ n: number }, [string, number, number]>(
+        `SELECT count(*) AS n FROM (
+           SELECT sum(plays) AS total, max(plays) AS top FROM (
+             SELECT artist_name, count(*) AS plays FROM plays
+             WHERE user_id = ? AND ms_played >= ${MIN_STREAM_MS}
+             GROUP BY artist_name, lower(track_name)
+           ) GROUP BY artist_name
+         ) WHERE total >= ? AND top >= total * ?`,
+      )
+      .get(userId, ONE_SONG_MIN_PLAYS, ONE_SONG_SHARE)
+    return row?.n ?? 0
+  })
 }
 
 /** Lifetime plays of every song, descending. One scan, shared by every song's story. */

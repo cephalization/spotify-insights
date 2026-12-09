@@ -128,6 +128,18 @@ test("a song's story counts plays across URIs and the export, from the local log
   expect(story.inPlaylists).toBeNull()
 })
 
+test("a song is compared with the artist's other songs, grouping its versions by title", async () => {
+  let { client } = fakeClient(() => playing(track('hit', 'Hit')))
+  let songs = getTrackStory(USER, (await getNowPlaying(USER, client)).track!).artistSongs!
+  expect(songs).toMatchObject({ total: 2, rank: 1, artistPlays: 6, playedOnce: 1, oneSongArtist: true, oneSongArtists: 1 })
+  expect(songs.share).toBeCloseTo(5 / 6)
+  expect(songs.top.map((song) => [song.name, song.plays, song.current])).toEqual([['Hit', 5, true], ['Other', 1, false]])
+
+  // The lesser song: ranked second, not a one-song artist from its point of view.
+  let other = getTrackStory(USER, { key: 'spotify:track:other', uri: 'spotify:track:other', name: 'Other', artists: 'Star', artist: 'Star', album: null, albumUri: null, imageUrl: null, durationMs: 1, releaseDate: null }).artistSongs!
+  expect(other).toMatchObject({ rank: 2, oneSongArtist: false })
+})
+
 test('a song you have never played has an empty story', async () => {
   let story = getTrackStory(USER, { key: 'spotify:track:new', uri: 'spotify:track:new', name: 'Brand New', artists: 'Nobody', artist: 'Nobody', album: null, albumUri: null, imageUrl: null, durationMs: 1, releaseDate: null })
   expect(story).toMatchObject({ plays: 0, rank: null, firstPlayed: null, artist: null })

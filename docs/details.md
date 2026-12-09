@@ -11,7 +11,7 @@ Reference material moved out of the README: features, Spotify API constraints, t
 - **Artist pages**: lifetime rank, first song you heard, your history with them over time, and top tracks and albums.
 - **Playlists**: one click creates a private Spotify playlist from your top tracks for any range, a year's top 100, or Forgotten Favorites. The Playlists page also handles Liked Songs and your own playlists, CSV, JSON and XSPF downloads, and transfers to Apple Music, TIDAL or YouTube Music.
 - **Links everywhere**: song and album titles open on Spotify, falling back to a Spotify search for plays without an ID. Artist names open their page here.
-- **Now playing**: a floating badge on every page shows what you're playing on Spotify right now (or what you played last) and updates live. Click it to open a full-screen player with your history with that song: when you first heard it, plays and all-time rank, which of your playlists it's in, release date and how soon you found it, when you first heard the artist, its peak month, the hours you play it, and more.
+- **Now playing**: a floating badge on every page shows what you're playing on Spotify right now (or what you played last) and updates live. Click it to open a full-screen player with your history with that song: when you first heard it, plays and all-time rank, which of your playlists it's in, release date and how soon you found it, when you first heard the artist, how it ranks among their songs you've played (and whether it's practically the only one), its peak month, the hours you play it, and more.
 - **Data & Sync**: import the privacy export (ZIP or JSON), keep up to date via `Bun.cron`, and watch artwork and artist photos fill in.
 
 ## Why it works this way (the 2026 Spotify API)

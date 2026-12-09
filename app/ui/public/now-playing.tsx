@@ -229,6 +229,73 @@ function Clock(handle: Handle<{ progressMs: number; durationMs: number; playing:
   }
 }
 
+function percent(share: number) {
+  return share >= 0.995 ? '100%' : share < 0.01 ? 'under 1%' : `${Math.round(share * 100)}%`
+}
+
+/** This song against everything else you've played by the artist. */
+function ArtistSongsCard(handle: Handle<{ artist: string; songs: TrackStory['artistSongs'] & {}; index: number }>) {
+  return () => {
+    let { artist, songs, index } = handle.props
+    let headline =
+      songs.total === 1
+        ? `The only ${artist} song you've ever played`
+        : songs.oneSongArtist
+          ? `${percent(songs.share)} of everything you've played by ${artist}`
+          : songs.rank === 1
+            ? `Your favorite ${artist} song`
+            : `#${songs.rank} of the ${whole.format(songs.total)} ${artist} songs you've played`
+    let favorite = songs.rank !== 1 ? songs.top[0] : null
+    let max = Math.max(...songs.top.map((song) => song.plays), 1)
+    let notes = [
+      songs.total > 1 && !songs.oneSongArtist ? `${percent(songs.share)} of your ${pluralize(songs.artistPlays, 'play')} of them` : null,
+      songs.oneSongArtist && songs.total > 1 ? `The other ${pluralize(songs.total - 1, 'song')} share the rest` : null,
+      songs.playedOnce > 0 && songs.total > 1 ? `${whole.format(songs.playedOnce)} of their songs you've played just once` : null,
+    ].filter(Boolean)
+
+    return (
+      <Card label="Among their songs" index={index} class="sm:col-span-2">
+        <p class="font-display text-xl font-bold text-balance">{headline}</p>
+        {notes.length ? <Line>{notes.join(' · ')}</Line> : null}
+        {favorite ? (
+          <Line>
+            Your favorite by them is <span class="text-ink-200">{favorite.name}</span> ({pluralize(favorite.plays, 'play')}).
+          </Line>
+        ) : null}
+        {songs.oneSongArtist ? (
+          <p class="mt-3 inline-flex items-center gap-2 rounded-full bg-accent-500/15 px-3 py-1 text-xs font-medium text-accent-400">
+            One of your {whole.format(songs.oneSongArtists)} one-song artists
+          </p>
+        ) : null}
+        {songs.total > 1 ? (
+          <ol class="mt-4 space-y-1.5">
+            {songs.top.map((song, position) => (
+              <li key={`${song.name}-${position}`} class="grid grid-cols-[minmax(0,14rem)_1fr_auto] items-center gap-3 text-xs">
+                <a
+                  href={spotifyUrl(song.uri, `${song.name} ${artist}`)}
+                  target="_blank"
+                  rel="noreferrer"
+                  class={`truncate hover:underline ${song.current ? 'font-semibold text-ink-50' : 'text-ink-400'}`}
+                >
+                  {song.current && songs.rank && songs.rank !== position + 1 ? `#${songs.rank} · ` : ''}
+                  {song.name}
+                </a>
+                <span class="h-2 overflow-hidden rounded-full bg-white/5">
+                  <span
+                    class={`block h-full origin-left rounded-full ${song.current ? 'bg-brand-400' : 'bg-white/20'}`}
+                    style={{ scale: `${song.plays / max} 1` }}
+                  />
+                </span>
+                <span class={`w-14 text-right tabular-nums ${song.current ? 'text-ink-50' : 'text-ink-500'}`}>{whole.format(song.plays)}</span>
+              </li>
+            ))}
+          </ol>
+        ) : null}
+      </Card>
+    )
+  }
+}
+
 // ---- the story ----------------------------------------------------------------------------------
 
 function headline(nowPlaying: NowPlaying, story: TrackStory) {
@@ -365,7 +432,7 @@ function Stats(handle: Handle<{ nowPlaying: NowPlaying; story: TrackStory; onNav
                 {artist.name}
               </a>
               <p class="text-sm text-ink-400">
-                Your #{whole.format(artist.rank)} artist · {pluralize(artist.plays, 'play')} · {pluralize(artist.tracks, 'song')}
+                Your #{whole.format(artist.rank)} artist · {pluralize(artist.plays, 'play')} · {pluralize(story.artistSongs?.total ?? artist.tracks, 'song')}
               </p>
             </div>
           </div>
@@ -379,6 +446,10 @@ function Stats(handle: Handle<{ nowPlaying: NowPlaying; story: TrackStory; onNav
           {artist.genres.length ? <p class="mt-2 text-xs text-ink-500">{artist.genres.slice(0, 4).join(' · ')}</p> : null}
         </Card>,
       )
+    }
+
+    if (story.artistSongs && story.artist && story.plays > 0) {
+      cards.push(<ArtistSongsCard key="among" artist={story.artist.name} songs={story.artistSongs} index={index++} />)
     }
 
     if (story.peakMonth && story.plays >= 3) {
@@ -462,7 +533,7 @@ function Stats(handle: Handle<{ nowPlaying: NowPlaying; story: TrackStory; onNav
         <p class="animate-rise mb-6 font-display text-2xl font-semibold text-ink-200 sm:text-3xl" style={{ animationDelay: '80ms' }}>
           {headline(nowPlaying, story)}
         </p>
-        <div class="grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">{cards}</div>
+        <div class="grid grid-flow-row-dense gap-4 sm:grid-cols-2 2xl:grid-cols-3">{cards}</div>
       </div>
     )
   }

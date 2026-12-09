@@ -166,10 +166,14 @@ export function createSpotifyClient(userId: string, fetchImpl: typeof fetch = fe
       let detail = await response.text()
       throw new SpotifyApiError(response.status, `Spotify ${response.status} for ${url}: ${detail}`)
     }
-    // No Content (e.g. currently-playing with nothing playing), or a player command's empty 200.
+    // No Content (e.g. currently-playing with nothing playing).
     if (response.status === 204) return null as T
-    let text = await response.text()
-    return (text ? JSON.parse(text) : null) as T
+    // Player commands answer 200 with a plain-text id (not JSON) or nothing; their callers ignore it.
+    if (!response.headers.get('content-type')?.includes('json')) {
+      await response.body?.cancel()
+      return null as T
+    }
+    return (await response.json()) as T
   }
 
   function buildUrl(path: string, params: Record<string, string | number | undefined> = {}) {

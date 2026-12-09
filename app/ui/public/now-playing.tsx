@@ -687,8 +687,9 @@ export const NowPlayingBadge = clientEntry(
       pending = null
       if (!result.ok) toast(result.error, true, result.reconnect ?? false)
       handle.update()
-      // Spotify takes a moment to reflect a command; then show the truth (or undo the optimism).
-      schedule(result.ok ? 700 : 0)
+      // Spotify takes a moment to reflect a command (even a refused one may have half-applied);
+      // then show the truth, which also undoes the optimistic state if it was wrong.
+      schedule(700)
     }
 
     function onCommand(action: Action) {

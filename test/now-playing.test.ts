@@ -5,7 +5,7 @@ import { db } from '../app/lib/db.ts'
 import { getNowPlaying, getTrackStory, longestStreak, nextPollMs, parseCommand, peekNowPlaying, resetNowPlayingCache, runCommand } from '../app/lib/now-playing.ts'
 import { ensurePlaylistIndex, playlistsContaining } from '../app/lib/playlist-index.ts'
 import { insertPlays } from '../app/lib/plays.ts'
-import { SpotifyApiError, type SpotifyClient } from '../app/lib/spotify/client.ts'
+import { createSpotifyClient, SpotifyApiError, type SpotifyClient } from '../app/lib/spotify/client.ts'
 import { bucketFor } from '../app/lib/spotify/limits.ts'
 import { NOW_PLAYING_SCOPE, PLAYBACK_CONTROL_SCOPE, PLAYBACK_STATE_SCOPE, SPOTIFY_SCOPES } from '../app/lib/spotify/provider.ts'
 import type { CurrentlyPlaying, SpotifyPlaylist, SpotifyTrack } from '../app/lib/spotify/types.ts'
@@ -146,6 +146,35 @@ test("Spotify's player errors become readable messages", async () => {
   expect(await runCommand(USER, { action: 'pause' }, failing(new SpotifyApiError(404, 'NO_ACTIVE_DEVICE')))).toMatchObject({ ok: false, error: expect.stringContaining('No active Spotify device') })
   expect(await runCommand(USER, { action: 'pause' }, failing(new SpotifyApiError(403, 'PREMIUM_REQUIRED')))).toMatchObject({ ok: false, error: expect.stringContaining('Premium') })
   expect(await runCommand(USER, { action: 'pause' }, failing(new SpotifyApiError(401, 'Permissions missing')))).toMatchObject({ ok: false, reconnect: true })
+})
+
+test("player commands succeed when Spotify answers with a plain-text id instead of JSON", async () => {
+  let requests: string[] = []
+  let fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    requests.push(`${init?.method} ${new URL(String(input)).pathname}`)
+    // What Spotify actually sends back for play/pause.
+    return new Response('TwGNHNIzncs8a', { status: 200, headers: { 'content-type': 'text/plain' } })
+  }) as typeof fetch
+  let client = createSpotifyClient(USER, fetchImpl)
+  expect(await runCommand(USER, { action: 'pause' }, client)).toEqual({ ok: true })
+  expect(await runCommand(USER, { action: 'play' }, client)).toEqual({ ok: true })
+  expect(requests).toEqual(['PUT /v1/me/player/pause', 'PUT /v1/me/player/play'])
+})
+
+test("pausing what's already paused counts as done, and a failed command never leaves a stale cache", async () => {
+  let { client, calls } = fakeClient(() => playing(track('hit', 'Hit')))
+  await getNowPlaying(USER, client)
+  let restricted = Object.assign(Object.create(client), {
+    pause: async () => Promise.reject(new SpotifyApiError(403, 'Player command failed: Restriction violated')),
+    next: async () => Promise.reject(new SpotifyApiError(500, 'oops')),
+  }) as SpotifyClient
+  expect(await runCommand(USER, { action: 'pause' }, restricted)).toEqual({ ok: true })
+  await getNowPlaying(USER, client)
+  expect(calls.state).toBe(2)
+
+  expect(await runCommand(USER, { action: 'next' }, restricted)).toMatchObject({ ok: false })
+  await getNowPlaying(USER, client)
+  expect(calls.state).toBe(3)
 })
 
 test('commands from forms are validated', () => {

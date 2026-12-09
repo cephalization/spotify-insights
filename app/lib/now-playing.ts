@@ -311,11 +311,21 @@ export async function runCommand(userId: string, command: PlayerCommand, client?
         break
     }
   } catch (error) {
+    // Whatever happened, the cached state may now be wrong: the next poll should ask Spotify.
+    if (command.action !== 'queue') liveCache.delete(userId)
+    // Pausing what's already paused (or playing what's playing) is refused with a 403, but the
+    // player is already where the user wants it. This happens when the badge's state lags behind.
+    if (isAlreadyThere(command, error)) return { ok: true }
     return { ok: false, ...commandError(error) }
   }
   // The next poll should see the change, not a cached answer from before it.
   if (command.action !== 'queue') liveCache.delete(userId)
   return { ok: true }
+}
+
+function isAlreadyThere(command: PlayerCommand, error: unknown) {
+  let toggle = command.action === 'pause' || (command.action === 'play' && !command.uri)
+  return toggle && error instanceof SpotifyApiError && error.status === 403 && !/premium/i.test(error.message)
 }
 
 function commandError(error: unknown): { error: string; reconnect?: boolean } {

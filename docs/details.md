@@ -12,6 +12,7 @@ Reference material moved out of the README: features, Spotify API constraints, t
 - **Playlists**: one click creates a private Spotify playlist from your top tracks for any range, a year's top 100, or Forgotten Favorites. The Playlists page also handles Liked Songs and your own playlists, CSV, JSON and XSPF downloads, and transfers to Apple Music, TIDAL or YouTube Music.
 - **Links everywhere**: song and album titles open on Spotify, falling back to a Spotify search for plays without an ID. Artist names open their page here.
 - **Now playing**: a floating badge on every page shows what you're playing on Spotify right now (or what you played last) and updates live. Click it to open a full-screen player with your history with that song: when you first heard it, plays and all-time rank, which of your playlists it's in, release date and how soon you found it, when you first heard the artist, how it ranks among their songs you've played (and whether it's practically the only one), its peak month, the hours you play it, and more.
+- **Player controls**: play/pause on the badge; previous, next and seek in the full-screen player, with the device it's playing on. Every track row in the app (top lists, History, Rewind, Rediscover, artist pages) has an add-to-queue button. Controls need Spotify Premium and an active device.
 - **Data & Sync**: import the privacy export (ZIP or JSON), keep up to date via `Bun.cron`, and watch artwork and artist photos fill in.
 
 ## Why it works this way (the 2026 Spotify API)
@@ -34,7 +35,7 @@ Spotify's Web API has narrowed a lot. This app is designed around what's still a
 2. Add the redirect URI `http://127.0.0.1:44100/auth/spotify/callback`.
 3. Run `bun run setup`, or copy `.env.example` to `.env` and fill it in.
 
-Scopes requested: `user-read-recently-played user-read-currently-playing user-top-read user-library-read playlist-read-private playlist-read-collaborative playlist-modify-private`. The only write is creating private playlists when you ask, so accounts connected before that feature are asked to reconnect the first time they create one. Likewise, accounts connected before the now-playing badge show their last play, with a link to reconnect for live updates.
+Scopes requested: `user-read-recently-played user-read-currently-playing user-read-playback-state user-modify-playback-state user-top-read user-library-read playlist-read-private playlist-read-collaborative playlist-modify-private`. The only write is creating private playlists when you ask, so accounts connected before that feature are asked to reconnect the first time they create one. Likewise, accounts connected before the now-playing badge show their last play, with a link to reconnect for live updates, and accounts connected before player controls are asked to reconnect to use them.
 
 ## Getting your full history
 

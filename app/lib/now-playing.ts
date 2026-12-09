@@ -5,8 +5,8 @@ import { upsertTrack } from './catalog.ts'
 import { db } from './db.ts'
 import { ensurePlaylistIndex, playlistIndexStatus, playlistsContaining } from './playlist-index.ts'
 import { createSpotifyClient, pickImage, SpotifyApiError, SpotifyAuthError, SpotifyQuotaError, type SpotifyClient } from './spotify/client.ts'
-import { NOW_PLAYING_SCOPE } from './spotify/provider.ts'
-import type { CurrentlyPlaying, SpotifyTrack } from './spotify/types.ts'
+import { NOW_PLAYING_SCOPE, PLAYBACK_CONTROL_SCOPE, PLAYBACK_STATE_SCOPE } from './spotify/provider.ts'
+import type { CurrentlyPlaying, PlaybackState, SpotifyTrack } from './spotify/types.ts'
 import { MIN_STREAM_MS } from './stats.ts'
 import { userTimeZone } from './timezone.ts'
 import { getUserTokens } from './users.ts'
@@ -51,13 +51,18 @@ export interface NowPlaying {
   playedAt: number | null
   context: { name: string; uri: string } | null
   live: LiveStatus
+  /** The Spotify Connect device it's playing on, when the token can read it. */
+  device: { name: string; type: string } | null
+  /** The token has the player-control scope (Premium is still checked by Spotify per command). */
+  canControl: boolean
 }
 
 interface LiveEntry {
   fetchedAt: number
   ttl: number
-  value: CurrentlyPlaying | null
+  value: CurrentlyPlaying | PlaybackState | null
   live: LiveStatus
+  canControl: boolean
 }
 
 const liveCache = new Map<string, LiveEntry>()
@@ -70,14 +75,18 @@ export function resetNowPlayingCache() {
 }
 
 async function fetchLive(userId: string, client: SpotifyClient): Promise<LiveEntry> {
-  let entry: LiveEntry = { fetchedAt: Date.now(), ttl: LIVE_TTL_MS, value: null, live: 'ok' }
+  let entry: LiveEntry = { fetchedAt: Date.now(), ttl: LIVE_TTL_MS, value: null, live: 'ok', canControl: false }
   try {
     let tokens = await getUserTokens(userId)
     if (!tokens) return { ...entry, live: 'unavailable', ttl: 60_000 }
     // Connected before the badge existed: don't spend a request on a guaranteed 401.
     if (tokens.scope && !tokens.scope.includes(NOW_PLAYING_SCOPE)) return { ...entry, live: 'reconnect', ttl: 60_000 }
+    // Tokens without a recorded scope predate scope tracking; assume the current set.
+    let has = (scope: string) => !tokens.scope || tokens.scope.includes(scope)
+    entry.canControl = has(PLAYBACK_CONTROL_SCOPE)
 
-    entry.value = await client.currentlyPlaying()
+    // Full playback state costs the same one request and adds the device name.
+    entry.value = has(PLAYBACK_STATE_SCOPE) ? await client.playbackState() : await client.currentlyPlaying()
     entry.fetchedAt = Date.now()
     let item = entry.value?.item
     if (item?.type === 'track' && !item.is_local) rememberTrack(item)
@@ -175,9 +184,9 @@ function contextName(uri: string | null | undefined): string | null {
   return db.query<{ name: string | null }, [string]>('SELECT name FROM contexts WHERE uri = ?').get(uri)?.name ?? null
 }
 
-function recentFallback(userId: string, live: LiveStatus, now: number): NowPlaying {
+function recentFallback(userId: string, live: LiveStatus, now: number, canControl = false): NowPlaying {
   let row = lastPlay(userId, now)
-  if (!row) return { state: 'empty', track: null, progressMs: null, sampledAt: now, playedAt: null, context: null, live }
+  if (!row) return { state: 'empty', track: null, progressMs: null, sampledAt: now, playedAt: null, context: null, live, device: null, canControl }
   return {
     state: 'recent',
     track: {
@@ -197,12 +206,14 @@ function recentFallback(userId: string, live: LiveStatus, now: number): NowPlayi
     playedAt: row.playedAt,
     context: row.contextUri && row.contextName ? { uri: row.contextUri, name: row.contextName } : null,
     live,
+    device: null,
+    canControl,
   }
 }
 
 function toNowPlaying(userId: string, entry: LiveEntry, now: number): NowPlaying {
   let item = entry.value?.item
-  if (entry.live !== 'ok' || !entry.value || item?.type !== 'track') return recentFallback(userId, entry.live, now)
+  if (entry.live !== 'ok' || !entry.value || item?.type !== 'track') return recentFallback(userId, entry.live, now, entry.canControl)
   let contextUri = entry.value.context?.uri
   let name = contextName(contextUri)
   // Progress keeps moving between Spotify polls; report it as of now.
@@ -216,6 +227,8 @@ function toNowPlaying(userId: string, entry: LiveEntry, now: number): NowPlaying
     playedAt: null,
     context: contextUri && name ? { uri: contextUri, name } : null,
     live: 'ok',
+    device: 'device' in entry.value && entry.value.device ? { name: entry.value.device.name, type: entry.value.device.type } : null,
+    canControl: entry.canControl,
   }
 }
 
@@ -229,7 +242,94 @@ export async function getNowPlaying(userId: string, client?: SpotifyClient, now 
 export function peekNowPlaying(userId: string, now = Date.now()): NowPlaying {
   let cached = liveCache.get(userId)
   if (cached && now - cached.fetchedAt < 60_000) return toNowPlaying(userId, cached, now)
-  return recentFallback(userId, cached?.live ?? 'ok', now)
+  return recentFallback(userId, cached?.live ?? 'ok', now, cached?.canControl ?? false)
+}
+
+// --- Player commands ---------------------------------------------------------------------------
+
+export type PlayerCommand =
+  | { action: 'play'; uri?: string }
+  | { action: 'pause' }
+  | { action: 'next' }
+  | { action: 'previous' }
+  | { action: 'seek'; positionMs: number }
+  | { action: 'queue'; uri: string }
+
+export type CommandResult = { ok: true } | { ok: false; error: string; reconnect?: boolean }
+
+const TRACK_URI = /^spotify:track:[A-Za-z0-9]+$/
+
+/** Parses a command from a form post; null if it isn't a valid one. */
+export function parseCommand(form: FormData): PlayerCommand | null {
+  let action = String(form.get('action') ?? '')
+  let uri = String(form.get('uri') ?? '')
+  switch (action) {
+    case 'play':
+      return uri ? (TRACK_URI.test(uri) ? { action, uri } : null) : { action }
+    case 'pause':
+    case 'next':
+    case 'previous':
+      return { action }
+    case 'seek': {
+      let positionMs = Number(form.get('positionMs'))
+      return Number.isFinite(positionMs) && positionMs >= 0 ? { action, positionMs } : null
+    }
+    case 'queue':
+      return TRACK_URI.test(uri) ? { action, uri } : null
+    default:
+      return null
+  }
+}
+
+/** Runs a player command against the user's active Spotify device. Never throws. */
+export async function runCommand(userId: string, command: PlayerCommand, client?: SpotifyClient): Promise<CommandResult> {
+  let tokens = await getUserTokens(userId)
+  if (!tokens) return { ok: false, error: 'Not connected to Spotify. Log in again.', reconnect: true }
+  if (tokens.scope && !tokens.scope.includes(PLAYBACK_CONTROL_SCOPE)) {
+    return { ok: false, error: 'Spotify needs your permission to control playback.', reconnect: true }
+  }
+  client ??= createSpotifyClient(userId)
+  try {
+    switch (command.action) {
+      case 'play':
+        await client.play(command.uri ? { uris: [command.uri] } : undefined)
+        break
+      case 'pause':
+        await client.pause()
+        break
+      case 'next':
+        await client.next()
+        break
+      case 'previous':
+        await client.previous()
+        break
+      case 'seek':
+        await client.seek(command.positionMs)
+        break
+      case 'queue':
+        await client.addToQueue(command.uri)
+        break
+    }
+  } catch (error) {
+    return { ok: false, ...commandError(error) }
+  }
+  // The next poll should see the change, not a cached answer from before it.
+  if (command.action !== 'queue') liveCache.delete(userId)
+  return { ok: true }
+}
+
+function commandError(error: unknown): { error: string; reconnect?: boolean } {
+  if (error instanceof SpotifyAuthError) return { error: error.message, reconnect: true }
+  if (error instanceof SpotifyQuotaError) return { error: error.message }
+  if (error instanceof SpotifyApiError) {
+    if (error.status === 404) return { error: 'No active Spotify device. Start playing on any device first.' }
+    if (error.status === 401) return { error: 'Spotify needs your permission to control playback.', reconnect: true }
+    if (error.status === 403) {
+      return { error: /premium/i.test(error.message) ? 'Player controls need Spotify Premium.' : "Spotify didn't allow that right now." }
+    }
+  }
+  console.warn(`[player] command failed: ${(error as Error).message ?? error}`)
+  return { error: "Couldn't reach Spotify. Try again." }
 }
 
 /** How soon the browser should ask again. */

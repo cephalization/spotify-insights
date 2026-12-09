@@ -223,6 +223,21 @@ describe('app', () => {
     expect(await page.text()).toContain('Imported 1 new plays')
   })
 
+  test('add to queue posts to Spotify; bad commands are refused', async () => {
+    let body = new FormData()
+    body.set('action', 'queue')
+    body.set('uri', 'spotify:track:t2')
+    let response = await request(routes.nowPlaying.command.href(), { method: 'POST', body })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true })
+    expect(spotifyWrites.at(-1)).toMatchObject({ path: '/v1/me/player/queue' })
+
+    let bad = new FormData()
+    bad.set('action', 'queue')
+    bad.set('uri', 'javascript:alert(1)')
+    expect((await request(routes.nowPlaying.command.href(), { method: 'POST', body: bad })).status).toBe(400)
+  })
+
   test('cross-site POSTs are rejected', async () => {
     let response = await router.fetch(
       new Request(new URL(routes.data.sync.href(), ORIGIN), {

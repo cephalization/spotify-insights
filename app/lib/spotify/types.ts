@@ -118,3 +118,10 @@ export interface CurrentlyPlaying {
   item: SpotifyTrack | SpotifyEpisode | null
   context: SpotifyContext | null
 }
+
+/** GET /me/player: currently-playing plus the device and play modes. */
+export interface PlaybackState extends CurrentlyPlaying {
+  device: { id: string | null; name: string; type: string; volume_percent: number | null; is_active: boolean } | null
+  shuffle_state: boolean
+  repeat_state: 'off' | 'track' | 'context'
+}

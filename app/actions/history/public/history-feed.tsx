@@ -1,5 +1,7 @@
 import { clientEntry, on, type Handle } from 'remix/component'
 
+import { QueueButton } from '../../../ui/public/queue-button.tsx'
+
 // Infinite scroll over the whole play log. The server renders the first page; this island fetches
 // older pages from the JSON endpoint as the bottom of the list nears the viewport. Rows arrive
 // pre-formatted, so the browser only lays them out.
@@ -10,6 +12,7 @@ export interface FeedRow {
   dayLabel: string
   time: string
   trackName: string
+  trackUri: string | null
   trackHref: string
   artistName: string
   artistHref: string
@@ -35,7 +38,7 @@ function Row(handle: Handle<{ row: FeedRow }>) {
   return () => {
     let { row } = handle.props
     return (
-      <li class="flex items-center gap-3 py-2">
+      <li class="group flex items-center gap-3 py-2">
         <span class="w-16 shrink-0 text-right text-xs text-ink-500 tabular-nums">{row.time}</span>
         {row.imageUrl ? (
           <img src={row.imageUrl} alt="" loading="lazy" decoding="async" class="size-10 shrink-0 rounded-md object-cover" />
@@ -72,6 +75,7 @@ function Row(handle: Handle<{ row: FeedRow }>) {
           </a>
         ) : null}
         {row.skipped ? <span class="hidden rounded-full bg-amber-400/10 px-2 py-0.5 text-[11px] text-amber-200 sm:inline">skipped</span> : null}
+        <QueueButton uri={row.trackUri} name={row.trackName} />
         <span class="w-12 shrink-0 text-right text-xs text-ink-500 tabular-nums" title="Time played">
           {row.played}
         </span>

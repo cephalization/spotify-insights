@@ -2,12 +2,12 @@ import { beforeEach, expect, test } from 'bun:test'
 
 import { largeCover } from '../app/lib/artwork.ts'
 import { db } from '../app/lib/db.ts'
-import { getNowPlaying, getTrackStory, longestStreak, nextPollMs, peekNowPlaying, resetNowPlayingCache } from '../app/lib/now-playing.ts'
+import { getNowPlaying, getTrackStory, longestStreak, nextPollMs, parseCommand, peekNowPlaying, resetNowPlayingCache, runCommand } from '../app/lib/now-playing.ts'
 import { ensurePlaylistIndex, playlistsContaining } from '../app/lib/playlist-index.ts'
 import { insertPlays } from '../app/lib/plays.ts'
 import { SpotifyApiError, type SpotifyClient } from '../app/lib/spotify/client.ts'
 import { bucketFor } from '../app/lib/spotify/limits.ts'
-import { NOW_PLAYING_SCOPE, SPOTIFY_SCOPES } from '../app/lib/spotify/provider.ts'
+import { NOW_PLAYING_SCOPE, PLAYBACK_CONTROL_SCOPE, PLAYBACK_STATE_SCOPE, SPOTIFY_SCOPES } from '../app/lib/spotify/provider.ts'
 import type { CurrentlyPlaying, SpotifyPlaylist, SpotifyTrack } from '../app/lib/spotify/types.ts'
 import { saveUserTokens } from '../app/lib/users.ts'
 
@@ -31,11 +31,34 @@ function playing(item: SpotifyTrack, progress = 60_000, isPlaying = true): Curre
 }
 
 function fakeClient(answer: () => CurrentlyPlaying | null | Promise<CurrentlyPlaying | null>) {
-  let calls = { now: 0 }
+  let calls = { now: 0, state: 0, commands: [] as string[] }
   let client = {
     async currentlyPlaying() {
       calls.now++
       return answer()
+    },
+    async playbackState() {
+      calls.state++
+      let value = await answer()
+      return value && { ...value, device: { id: 'd1', name: 'Studio Mac', type: 'Computer', volume_percent: 50, is_active: true }, shuffle_state: false, repeat_state: 'off' }
+    },
+    async play(options?: { uris?: string[] }) {
+      calls.commands.push(`play${options?.uris ? `:${options.uris[0]}` : ''}`)
+    },
+    async pause() {
+      calls.commands.push('pause')
+    },
+    async next() {
+      calls.commands.push('next')
+    },
+    async previous() {
+      calls.commands.push('previous')
+    },
+    async seek(positionMs: number) {
+      calls.commands.push(`seek:${positionMs}`)
+    },
+    async addToQueue(uri: string) {
+      calls.commands.push(`queue:${uri}`)
     },
   } as unknown as SpotifyClient
   return { client, calls }
@@ -78,9 +101,66 @@ test('Spotify is asked at most once per few seconds per user, however many reque
   let { client, calls } = fakeClient(() => playing(track('hit', 'Hit')))
   await Promise.all([getNowPlaying(USER, client), getNowPlaying(USER, client), getNowPlaying(USER, client)])
   await getNowPlaying(USER, client)
-  expect(calls.now).toBe(1)
+  expect(calls.state).toBe(1)
   // A page render never waits on Spotify but reuses the fresh answer.
   expect(peekNowPlaying(USER).state).toBe('playing')
+})
+
+test('with the playback-state scope the poll reads the full state, including the device', async () => {
+  let { client, calls } = fakeClient(() => playing(track('hit', 'Hit')))
+  let nowPlaying = await getNowPlaying(USER, client)
+  expect(calls).toMatchObject({ state: 1, now: 0 })
+  expect(nowPlaying).toMatchObject({ device: { name: 'Studio Mac', type: 'Computer' }, canControl: true })
+})
+
+test('tokens from before player controls still get live data, without controls', async () => {
+  await saveUserTokens(USER, { accessToken: 'access', scope: SPOTIFY_SCOPES.filter((scope) => scope !== PLAYBACK_STATE_SCOPE && scope !== PLAYBACK_CONTROL_SCOPE) })
+  let { client, calls } = fakeClient(() => playing(track('hit', 'Hit')))
+  let nowPlaying = await getNowPlaying(USER, client)
+  expect(calls).toMatchObject({ state: 0, now: 1 })
+  expect(nowPlaying).toMatchObject({ state: 'playing', device: null, canControl: false })
+
+  let result = await runCommand(USER, { action: 'pause' }, client)
+  expect(result).toMatchObject({ ok: false, reconnect: true })
+  expect(calls.commands).toEqual([])
+})
+
+test('player commands reach Spotify and the next poll asks again instead of using the cache', async () => {
+  let { client, calls } = fakeClient(() => playing(track('hit', 'Hit')))
+  await getNowPlaying(USER, client)
+  for (let command of [{ action: 'pause' }, { action: 'play' }, { action: 'next' }, { action: 'previous' }, { action: 'seek', positionMs: 42_000 }, { action: 'play', uri: 'spotify:track:last' }] as const) {
+    expect(await runCommand(USER, command, client)).toEqual({ ok: true })
+  }
+  expect(calls.commands).toEqual(['pause', 'play', 'next', 'previous', 'seek:42000', 'play:spotify:track:last'])
+  await getNowPlaying(USER, client)
+  expect(calls.state).toBe(2)
+
+  // Queueing doesn't change what's playing, so it keeps the cached answer.
+  expect(await runCommand(USER, { action: 'queue', uri: 'spotify:track:other' }, client)).toEqual({ ok: true })
+  await getNowPlaying(USER, client)
+  expect(calls.state).toBe(2)
+})
+
+test("Spotify's player errors become readable messages", async () => {
+  let failing = (error: Error) => ({ pause: async () => Promise.reject(error) }) as unknown as SpotifyClient
+  expect(await runCommand(USER, { action: 'pause' }, failing(new SpotifyApiError(404, 'NO_ACTIVE_DEVICE')))).toMatchObject({ ok: false, error: expect.stringContaining('No active Spotify device') })
+  expect(await runCommand(USER, { action: 'pause' }, failing(new SpotifyApiError(403, 'PREMIUM_REQUIRED')))).toMatchObject({ ok: false, error: expect.stringContaining('Premium') })
+  expect(await runCommand(USER, { action: 'pause' }, failing(new SpotifyApiError(401, 'Permissions missing')))).toMatchObject({ ok: false, reconnect: true })
+})
+
+test('commands from forms are validated', () => {
+  let form = (fields: Record<string, string>) => {
+    let data = new FormData()
+    for (let [key, value] of Object.entries(fields)) data.set(key, value)
+    return data
+  }
+  expect(parseCommand(form({ action: 'queue', uri: 'spotify:track:abc123' }))).toEqual({ action: 'queue', uri: 'spotify:track:abc123' })
+  expect(parseCommand(form({ action: 'queue', uri: 'spotify:playlist:abc' }))).toBeNull()
+  expect(parseCommand(form({ action: 'queue' }))).toBeNull()
+  expect(parseCommand(form({ action: 'seek', positionMs: '-5' }))).toBeNull()
+  expect(parseCommand(form({ action: 'seek', positionMs: '1500' }))).toEqual({ action: 'seek', positionMs: 1500 })
+  expect(parseCommand(form({ action: 'play' }))).toEqual({ action: 'play' })
+  expect(parseCommand(form({ action: 'volume' }))).toBeNull()
 })
 
 test('with nothing playing, the badge shows the last play from the log', async () => {
@@ -180,6 +260,9 @@ test('the playlist index reads only your own playlists and skips unchanged ones'
 test('the now-playing poll is rate-limited separately from the recently-played sync', () => {
   expect(bucketFor('https://api.spotify.com/v1/me/player/currently-playing?additional_types=track')).toBe('me/player/currently-playing')
   expect(bucketFor('https://api.spotify.com/v1/me/player/recently-played')).toBe('me/player')
+  expect(bucketFor('https://api.spotify.com/v1/me/player?additional_types=track')).toBe('me/player/currently-playing')
+  expect(bucketFor('https://api.spotify.com/v1/me/player/queue?uri=x')).toBe('me/player/control')
+  expect(bucketFor('https://api.spotify.com/v1/me/player/pause')).toBe('me/player/control')
 })
 
 test('helpers', () => {

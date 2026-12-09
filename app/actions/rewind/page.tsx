@@ -8,6 +8,7 @@ import { routes } from '../../routes.ts'
 import { formatDuration, formatMinutes, formatNumber } from '../../ui/format.ts'
 import { CreatePlaylistButton } from '../../ui/create-playlist.tsx'
 import { AppShell, EmptyState } from '../../ui/layout.tsx'
+import { QueueButton } from '../../ui/public/queue-button.tsx'
 import { SpotifyLink } from '../../ui/spotify-link.tsx'
 
 const artistHref = (name: string) => routes.explore.artist.href({ name })
@@ -59,7 +60,7 @@ function Ranked(handle: Handle<{ title: string; items: TopItem[]; round?: boolea
         {handle.props.items.map((item, index) => {
           let href = handle.props.href?.(item)
           return (
-            <li key={item.key} class="flex items-center gap-4 animate-rise" style={{ animationDelay: `${index * 60}ms` }}>
+            <li key={item.key} class="group flex items-center gap-4 animate-rise" style={{ animationDelay: `${index * 60}ms` }}>
               <span class={`w-7 text-right font-display text-2xl font-black tabular-nums ${index === 0 ? 'text-brand-400' : 'text-ink-500'}`}>
                 {index + 1}
               </span>
@@ -90,6 +91,7 @@ function Ranked(handle: Handle<{ title: string; items: TopItem[]; round?: boolea
                   {formatNumber(item.plays)} plays · {formatDuration(item.ms)}
                 </p>
               </div>
+              <QueueButton uri={item.uri} name={item.name} />
             </li>
           )
         })}

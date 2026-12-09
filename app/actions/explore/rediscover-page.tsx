@@ -7,6 +7,7 @@ import { routes } from '../../routes.ts'
 import { formatDate, formatNumber, formatRelative } from '../../ui/format.ts'
 import { CreatePlaylistButton } from '../../ui/create-playlist.tsx'
 import { AppShell, EmptyState } from '../../ui/layout.tsx'
+import { QueueButton } from '../../ui/public/queue-button.tsx'
 import { SpotifyLink } from '../../ui/spotify-link.tsx'
 
 function Art(handle: Handle<{ src: string | null; class?: string }>) {
@@ -56,7 +57,7 @@ export function RediscoverPage(handle: Handle<{ user: User; forgotten: Forgotten
               <ol class="divide-y divide-white/5">
                 {forgotten.map((track, index) => {
                   return (
-                    <li key={track.key} class="flex items-center gap-3 py-2.5 animate-rise" style={{ animationDelay: `${Math.min(index, 20) * 25}ms` }}>
+                    <li key={track.key} class="group flex items-center gap-3 py-2.5 animate-rise" style={{ animationDelay: `${Math.min(index, 20) * 25}ms` }}>
                       <Art src={track.imageUrl} class="size-11 shrink-0" />
                       <div class="min-w-0 flex-1">
                         <SpotifyLink
@@ -78,6 +79,7 @@ export function RediscoverPage(handle: Handle<{ user: User; forgotten: Forgotten
                           last played {formatRelative(track.lastPlayed)}
                         </p>
                       </div>
+                      <QueueButton uri={track.uri} name={track.name} />
                     </li>
                   )
                 })}
@@ -101,7 +103,7 @@ export function RediscoverPage(handle: Handle<{ user: User; forgotten: Forgotten
                     </p>
                     <ul class="mt-2 space-y-2">
                       {entry.tracks.map((track) => (
-                        <li key={`${track.name}-${track.artist}`} class="flex items-center gap-2.5">
+                        <li key={`${track.name}-${track.artist}`} class="group flex items-center gap-2.5">
                           <Art src={track.imageUrl} class="size-8 shrink-0" />
                           <div class="min-w-0 text-sm">
                             <SpotifyLink
@@ -118,6 +120,7 @@ export function RediscoverPage(handle: Handle<{ user: User; forgotten: Forgotten
                               {track.plays > 1 ? ` · ${track.plays}×` : ''}
                             </p>
                           </div>
+                          <QueueButton uri={track.uri} name={track.name} class="ml-auto" />
                         </li>
                       ))}
                     </ul>

@@ -29,6 +29,8 @@ export const routes = route({
   nowPlaying: {
     // Polled by the floating badge (app/ui/public/now-playing.tsx).
     status: get('/now-playing.json'),
+    // Player controls and "add to queue" (form posts from the badge and track rows).
+    command: post('/now-playing/command'),
   },
 
   explore: {

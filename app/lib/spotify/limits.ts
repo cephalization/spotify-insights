@@ -17,12 +17,17 @@ const KEY = 'spotify_pause:'
 const FALLBACK_RESET_UTC_HOUR = 1
 
 /**
- * "/v1/tracks/abc" → "tracks", "/v1/me/player/recently-played" → "me/player". The now-playing poll gets
- * its own bucket so a rate limit there can never pause the recently-played sync.
+ * "/v1/tracks/abc" → "tracks", "/v1/me/player/recently-played" → "me/player". The now-playing poll and
+ * player commands get their own buckets so a rate limit there can never pause the recently-played sync.
  */
 export function bucketFor(url: string) {
   let parts = new URL(url).pathname.replace(/^\/v1\//, '').split('/')
-  if (parts[0] === 'me' && parts[1] === 'player' && parts[2] === 'currently-playing') return 'me/player/currently-playing'
+  if (parts[0] === 'me' && parts[1] === 'player') {
+    if (parts[2] === 'recently-played') return 'me/player'
+    // The badge's poll (GET /me/player or /currently-playing) and player commands each get a bucket.
+    if (!parts[2] || parts[2] === 'currently-playing') return 'me/player/currently-playing'
+    return 'me/player/control'
+  }
   return parts[0] === 'me' && parts[1] ? `me/${parts[1]}` : (parts[0] ?? '')
 }
 

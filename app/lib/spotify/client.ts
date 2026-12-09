@@ -8,6 +8,7 @@ import { spotifyProvider } from './provider.ts'
 import type {
   CurrentlyPlaying,
   Paging,
+  PlaybackState,
   PlaylistItem,
   RecentlyPlayedResponse,
   SavedTrack,
@@ -57,6 +58,15 @@ export interface SpotifyClient {
   recentlyPlayed(afterMs?: number | null): Promise<RecentlyPlayedResponse>
   /** What's playing right now, or null when nothing is. */
   currentlyPlaying(): Promise<CurrentlyPlaying | null>
+  /** Like currentlyPlaying, plus the device, shuffle and repeat (needs user-read-playback-state). */
+  playbackState(): Promise<PlaybackState | null>
+  /** Player commands (Premium; need user-modify-playback-state and an active device). */
+  play(options?: { uris?: string[]; positionMs?: number }): Promise<void>
+  pause(): Promise<void>
+  next(): Promise<void>
+  previous(): Promise<void>
+  seek(positionMs: number): Promise<void>
+  addToQueue(uri: string): Promise<void>
   topTracks(range: TimeRange, limit?: number): Promise<SpotifyTrack[]>
   topArtists(range: TimeRange, limit?: number): Promise<SpotifyArtist[]>
   track(id: string): Promise<SpotifyTrack>
@@ -117,14 +127,14 @@ export function createSpotifyClient(userId: string, fetchImpl: typeof fetch = fe
     return tokens.accessToken
   }
 
-  async function request<T>(url: string, attempt = 0, body?: unknown): Promise<T> {
+  async function request<T>(url: string, attempt = 0, body?: unknown, method?: 'PUT' | 'POST'): Promise<T> {
     // Don't spend requests on an endpoint Spotify has already said is over quota.
     let bucket = bucketFor(url)
     let paused = activePause(bucket)
     if (paused) throw new SpotifyQuotaError(Math.ceil((paused.until - Date.now()) / 1000), paused.until, userTimeZone(userId))
 
     let response = await fetchImpl(url, {
-      method: body === undefined ? 'GET' : 'POST',
+      method: method ?? (body === undefined ? 'GET' : 'POST'),
       headers: {
         Authorization: `Bearer ${await accessToken(attempt > 0 && attempt < 2)}`,
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
@@ -132,7 +142,7 @@ export function createSpotifyClient(userId: string, fetchImpl: typeof fetch = fe
       body: body === undefined ? undefined : JSON.stringify(body),
     })
 
-    if (response.status === 401 && attempt === 0) return request<T>(url, 1, body)
+    if (response.status === 401 && attempt === 0) return request<T>(url, 1, body, method)
 
     if (response.status === 429) {
       let retryAfter = Number(response.headers.get('Retry-After') ?? '') || null
@@ -145,7 +155,7 @@ export function createSpotifyClient(userId: string, fetchImpl: typeof fetch = fe
       // Ordinary rolling-window rate limit: wait it out once if the wait is short.
       if (attempt < 3 && retryAfter !== null && retryAfter <= 15) {
         await Bun.sleep(retryAfter * 1000)
-        return request<T>(url, 2 + attempt, body)
+        return request<T>(url, 2 + attempt, body, method)
       }
       // A long wait means a cap, not a burst: stop calling this endpoint until it's over.
       let pause = pauseBucket(bucket, retryAfter ?? 60, reason ?? 'rate limit')
@@ -156,9 +166,10 @@ export function createSpotifyClient(userId: string, fetchImpl: typeof fetch = fe
       let detail = await response.text()
       throw new SpotifyApiError(response.status, `Spotify ${response.status} for ${url}: ${detail}`)
     }
-    // No Content: e.g. currently-playing with nothing playing.
+    // No Content (e.g. currently-playing with nothing playing), or a player command's empty 200.
     if (response.status === 204) return null as T
-    return (await response.json()) as T
+    let text = await response.text()
+    return (text ? JSON.parse(text) : null) as T
   }
 
   function buildUrl(path: string, params: Record<string, string | number | undefined> = {}) {
@@ -189,6 +200,28 @@ export function createSpotifyClient(userId: string, fetchImpl: typeof fetch = fe
       client.get('/me/player/recently-played', { limit: 50, after: afterMs ?? undefined }),
 
     currentlyPlaying: () => client.get('/me/player/currently-playing', { additional_types: 'track' }),
+
+    playbackState: () => client.get('/me/player', { additional_types: 'track' }),
+
+    async play(options = {}) {
+      let body = options.uris ? { uris: options.uris, position_ms: options.positionMs ?? 0 } : {}
+      await request(buildUrl('/me/player/play'), 0, body, 'PUT')
+    },
+    async pause() {
+      await request(buildUrl('/me/player/pause'), 0, {}, 'PUT')
+    },
+    async next() {
+      await request(buildUrl('/me/player/next'), 0, {}, 'POST')
+    },
+    async previous() {
+      await request(buildUrl('/me/player/previous'), 0, {}, 'POST')
+    },
+    async seek(positionMs) {
+      await request(buildUrl('/me/player/seek', { position_ms: Math.max(0, Math.round(positionMs)) }), 0, {}, 'PUT')
+    },
+    async addToQueue(uri) {
+      await request(buildUrl('/me/player/queue', { uri }), 0, {}, 'POST')
+    },
 
     topTracks: async (range, limit = 50) =>
       (await client.get<Paging<SpotifyTrack>>('/me/top/tracks', { time_range: range, limit })).items,

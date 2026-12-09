@@ -12,9 +12,15 @@ export const PLAYLIST_WRITE_SCOPE = 'playlist-modify-private'
 /** The live now-playing badge. Accounts connected before it existed are asked to reconnect. */
 export const NOW_PLAYING_SCOPE = 'user-read-currently-playing'
 
+/** Playback state with the device name, and player controls / add to queue. */
+export const PLAYBACK_STATE_SCOPE = 'user-read-playback-state'
+export const PLAYBACK_CONTROL_SCOPE = 'user-modify-playback-state'
+
 export const SPOTIFY_SCOPES = [
   'user-read-recently-played',
   NOW_PLAYING_SCOPE,
+  PLAYBACK_STATE_SCOPE,
+  PLAYBACK_CONTROL_SCOPE,
   'user-top-read',
   'user-library-read',
   'playlist-read-private',

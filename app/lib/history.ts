@@ -14,6 +14,7 @@ export interface HistoryRow {
   dayLabel: string
   time: string
   trackName: string
+  trackUri: string | null
   trackHref: string
   artistName: string
   artistHref: string
@@ -125,6 +126,7 @@ export function getHistoryPage(
       dayLabel: dayLabel(day),
       time: local.toLocaleString('en-US', { hour: 'numeric', minute: '2-digit' }),
       trackName: play.trackName,
+      trackUri: play.trackUri,
       trackHref: spotifyHref(play.trackUri, search),
       artistName: play.artistName,
       artistHref: routes.explore.artist.href({ name: play.artistName }),

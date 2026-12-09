@@ -1,8 +1,9 @@
 import { clientEntry, on, ref, type Handle, type RemixNode } from 'remix/component'
 
 import type { NowPlayingPayload } from '../../actions/now-playing/controller.tsx'
-import type { NowPlaying, TrackStory } from '../../lib/now-playing.ts'
+import type { CommandResult, NowPlaying, TrackStory } from '../../lib/now-playing.ts'
 import { routes } from '../../routes.ts'
+import { QueueButton, QUEUE_URI_ATTRIBUTE } from './queue-button.tsx'
 
 // A floating badge with what you're playing on Spotify (or played last). It polls the server, which
 // polls Spotify at most every few seconds per user however many tabs are open. Clicking it morphs the
@@ -229,6 +230,86 @@ function Clock(handle: Handle<{ progressMs: number; durationMs: number; playing:
   }
 }
 
+// ---- player controls -----------------------------------------------------------------------------
+
+type Action = 'play' | 'pause' | 'next' | 'previous'
+
+const ICONS: Record<Action, string> = {
+  play: 'M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5z',
+  pause: 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z',
+  next: 'M5 5.5v13a1 1 0 0 0 1.5.86L16 13.7V18h2V6h-2v4.3L6.5 4.64A1 1 0 0 0 5 5.5z',
+  previous: 'M19 5.5v13a1 1 0 0 1-1.5.86L8 13.7V18H6V6h2v4.3l9.5-5.66A1 1 0 0 1 19 5.5z',
+}
+
+function Icon(handle: Handle<{ action: Action; class: string }>) {
+  return () => (
+    <svg viewBox="0 0 24 24" class={handle.props.class} fill="currentColor" aria-hidden="true">
+      <path d={ICONS[handle.props.action]} />
+    </svg>
+  )
+}
+
+const LABELS: Record<Action, string> = { play: 'Play', pause: 'Pause', next: 'Next track', previous: 'Previous track' }
+
+function ControlButton(handle: Handle<{ action: Action; primary?: boolean; busy: boolean; onCommand: (action: Action) => void }>) {
+  return () => {
+    let { action, primary, busy, onCommand } = handle.props
+    return (
+      <button
+        type="button"
+        aria-label={LABELS[action]}
+        title={LABELS[action]}
+        aria-busy={busy ? 'true' : undefined}
+        class={
+          primary
+            ? 'grid size-14 place-items-center rounded-full bg-ink-50 text-ink-950 shadow-lg shadow-black/40 transition hover:scale-105 active:scale-95 aria-busy:opacity-70'
+            : 'grid size-11 place-items-center rounded-full text-ink-200 transition hover:bg-white/10 hover:text-ink-50 active:scale-95 aria-busy:opacity-50'
+        }
+        mix={on('click', (event) => {
+          event.stopPropagation()
+          onCommand(action)
+        })}
+      >
+        <Icon action={action} class={primary ? 'size-6' : 'size-5'} />
+      </button>
+    )
+  }
+}
+
+/** The progress bar; clicking (or arrow keys) seeks when playback can be controlled. */
+function SeekBar(handle: Handle<{ durationMs: number; elapsedMs: number; enabled: boolean; onSeek: (positionMs: number) => void; children?: RemixNode }>) {
+  return () => {
+    let { durationMs, elapsedMs, enabled, onSeek } = handle.props
+    let bar = <div class="h-1 overflow-hidden rounded-full bg-white/10 transition-[height] group-hover/seek:h-1.5">{handle.props.children}</div>
+    if (!enabled) return bar
+    return (
+      <div
+        role="slider"
+        tabIndex={0}
+        aria-label="Seek"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(durationMs / 1000)}
+        aria-valuenow={Math.round(elapsedMs / 1000)}
+        aria-valuetext={`${clock(elapsedMs)} of ${clock(durationMs)}`}
+        class="group/seek -my-2 cursor-pointer py-2"
+        mix={[
+          on('click', (event) => {
+            let rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+            onSeek(Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) * durationMs)
+          }),
+          on('keydown', (event) => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+            event.preventDefault()
+            onSeek(Math.min(durationMs, Math.max(0, elapsedMs + (event.key === 'ArrowRight' ? 10_000 : -10_000))))
+          }),
+        ]}
+      >
+        {bar}
+      </div>
+    )
+  }
+}
+
 function percent(share: number) {
   return share >= 0.995 ? '100%' : share < 0.01 ? 'under 1%' : `${Math.round(share * 100)}%`
 }
@@ -270,7 +351,7 @@ function ArtistSongsCard(handle: Handle<{ artist: string; songs: TrackStory['art
         {songs.total > 1 ? (
           <ol class="mt-4 space-y-1.5">
             {songs.top.map((song, position) => (
-              <li key={`${song.name}-${position}`} class="grid grid-cols-[minmax(0,14rem)_1fr_auto] items-center gap-3 text-xs">
+              <li key={`${song.name}-${position}`} class="group grid grid-cols-[minmax(0,14rem)_1fr_auto_auto] items-center gap-3 text-xs">
                 <a
                   href={spotifyUrl(song.uri, `${song.name} ${artist}`)}
                   target="_blank"
@@ -287,6 +368,7 @@ function ArtistSongsCard(handle: Handle<{ artist: string; songs: TrackStory['art
                   />
                 </span>
                 <span class={`w-14 text-right tabular-nums ${song.current ? 'text-ink-50' : 'text-ink-500'}`}>{whole.format(song.plays)}</span>
+                {song.current ? <span class="size-7" /> : <QueueButton uri={song.uri} name={song.name} class="-my-1" />}
               </li>
             ))}
           </ol>
@@ -553,6 +635,83 @@ export const NowPlayingBadge = clientEntry(
     let closeButton: HTMLButtonElement | undefined
     /** Set while the open/close morph runs. */
     let settling: Promise<unknown> | null = null
+    /** The player command in flight, if any. */
+    let pending: string | null = null
+    /** Bumped per command so a poll that started before it can't undo its optimistic state. */
+    let commandSeq = 0
+    let toasts: { id: number; text: string; error: boolean; reconnect: boolean }[] = []
+    let toastId = 0
+
+    function reconnectHref() {
+      return `${handle.props.loginHref}?returnTo=${encodeURIComponent(location.pathname + location.search)}`
+    }
+
+    function toast(text: string, error = false, reconnect = false) {
+      let id = ++toastId
+      toasts = [...toasts, { id, text, error, reconnect }].slice(-3)
+      handle.update()
+      setTimeout(() => {
+        toasts = toasts.filter((item) => item.id !== id)
+        if (!handle.signal.aborted) handle.update()
+      }, error ? 7000 : 3000)
+    }
+
+    async function send(fields: Record<string, string>): Promise<CommandResult> {
+      let body = new FormData()
+      for (let [key, value] of Object.entries(fields)) body.set(key, value)
+      try {
+        let response = await fetch(routes.nowPlaying.command.href(), { method: 'POST', body, headers: { accept: 'application/json' } })
+        if (!response.headers.get('content-type')?.includes('json')) return { ok: false, error: 'Your session expired. Reload the page.' }
+        return (await response.json()) as CommandResult
+      } catch {
+        return { ok: false, error: "Couldn't reach the server." }
+      }
+    }
+
+    /** Play/pause/skip/seek, shown optimistically, then confirmed by a poll shortly after. */
+    async function command(fields: { action: string; uri?: string; positionMs?: string }) {
+      if (pending) return
+      pending = fields.action
+      commandSeq++
+      let nowPlaying = payload.nowPlaying
+      if (fields.action === 'pause' || (fields.action === 'play' && !fields.uri)) {
+        payload = { ...payload, nowPlaying: { ...nowPlaying, state: fields.action === 'pause' ? 'paused' : 'playing', progressMs: progress() } }
+        receivedAt = Date.now()
+      } else if (fields.action === 'seek') {
+        payload = { ...payload, nowPlaying: { ...nowPlaying, progressMs: Number(fields.positionMs) } }
+        receivedAt = Date.now()
+      }
+      save()
+      handle.update()
+      let result = await send(fields as Record<string, string>)
+      pending = null
+      if (!result.ok) toast(result.error, true, result.reconnect ?? false)
+      handle.update()
+      // Spotify takes a moment to reflect a command; then show the truth (or undo the optimism).
+      schedule(result.ok ? 700 : 0)
+    }
+
+    function onCommand(action: Action) {
+      let track = payload.nowPlaying.track
+      // Nothing live: "play" starts the last-played song.
+      if (action === 'play' && payload.nowPlaying.state === 'recent' && track?.uri) void command({ action, uri: track.uri })
+      else void command({ action })
+    }
+
+    async function queue(button: HTMLElement) {
+      if (button.dataset.state === 'pending') return
+      let name = button.dataset.queueName ?? 'Song'
+      button.dataset.state = 'pending'
+      let result = await send({ action: 'queue', uri: button.getAttribute(QUEUE_URI_ATTRIBUTE)! })
+      if (result.ok) {
+        button.dataset.state = 'done'
+        toast(`Added “${name}” to your queue`)
+        setTimeout(() => delete button.dataset.state, 2500)
+      } else {
+        delete button.dataset.state
+        toast(result.error, true, result.reconnect ?? false)
+      }
+    }
 
     function save() {
       shared = { payload, story, open }
@@ -569,6 +728,7 @@ export const NowPlayingBadge = clientEntry(
     async function poll(options: { story?: boolean } = {}) {
       clearTimeout(timer)
       let wait = payload.pollMs
+      let seq = commandSeq
       try {
         let url = new URL(handle.props.statusUrl, location.href)
         let have = story && story.key === payload.nowPlaying.track?.key ? story.key : ''
@@ -577,6 +737,8 @@ export const NowPlayingBadge = clientEntry(
         let response = await fetch(url, { signal: handle.signal, headers: { accept: 'application/json' } })
         if (response.ok && response.headers.get('content-type')?.includes('json')) {
           let next = (await response.json()) as NowPlayingPayload
+          // A command ran meanwhile: this answer predates it, and the command schedules its own poll.
+          if (seq !== commandSeq) return
           if (settling) await settling
           payload = next
           receivedAt = Date.now()
@@ -646,6 +808,23 @@ export const NowPlayingBadge = clientEntry(
         'keydown',
         (event) => {
           if (event.key === 'Escape' && open) void setOpen(false)
+          // Space toggles playback in the player, unless a control or field has focus.
+          let target = event.target as HTMLElement | null
+          if (event.key === ' ' && open && payload.nowPlaying.canControl && !target?.closest('button, a, input, textarea, select, [role=slider]')) {
+            event.preventDefault()
+            onCommand(payload.nowPlaying.state === 'playing' ? 'pause' : 'play')
+          }
+        },
+        options,
+      )
+      // "Add to queue" buttons anywhere on the page (see queue-button.tsx).
+      document.addEventListener(
+        'click',
+        (event) => {
+          let button = (event.target as Element | null)?.closest<HTMLElement>(`[${QUEUE_URI_ATTRIBUTE}]`)
+          if (!button) return
+          event.preventDefault()
+          void queue(button)
         },
         options,
       )
@@ -657,7 +836,40 @@ export const NowPlayingBadge = clientEntry(
       void poll({ story: open })
     })
 
-    return () => {
+    function renderToasts() {
+      return toasts.length ? (
+          <ol class="pointer-events-none fixed right-4 bottom-24 z-[60] flex w-80 max-w-[calc(100vw-2rem)] flex-col items-end gap-2 sm:right-6 sm:bottom-28" aria-live="polite">
+            {toasts.map((item) => (
+              <li
+                key={item.id}
+                class={`pointer-events-auto animate-rise rounded-xl border px-4 py-2.5 text-sm shadow-xl shadow-black/40 backdrop-blur-xl ${
+                  item.error ? 'border-amber-400/25 bg-ink-900/95 text-amber-100' : 'border-white/10 bg-ink-900/95 text-ink-50'
+                }`}
+              >
+                {item.text}
+                {item.reconnect ? (
+                  <>
+                    {' '}
+                    <a data-rmx-document href={reconnectHref()} class="font-semibold underline">
+                      Reconnect Spotify
+                    </a>
+                  </>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+        ) : null
+    }
+
+    return () => (
+      // `contents`: no box of its own; the badge, player and toasts are all fixed-position.
+      <div class="contents">
+        {renderPlayer()}
+        {renderToasts()}
+      </div>
+    )
+
+    function renderPlayer() {
       let { nowPlaying } = payload
       let track = nowPlaying.track
       if (!track) return null
@@ -666,29 +878,36 @@ export const NowPlayingBadge = clientEntry(
       let live = playing || nowPlaying.state === 'paused'
       let status = playing ? 'Now playing' : nowPlaying.state === 'paused' ? 'Paused' : `Last played${nowPlaying.playedAt ? ` ${ago(nowPlaying.playedAt, Date.now())}` : ''}`
 
+      let controllable = nowPlaying.canControl && (live || Boolean(track.uri))
+
       if (!open) {
         return (
-          <button
-            type="button"
-            aria-label={`${status}: ${track.name} by ${track.artists}. Open player`}
-            class="group fixed right-4 bottom-4 z-40 flex w-72 max-w-[calc(100vw-2rem)] items-center gap-3 overflow-hidden rounded-2xl border border-white/10 bg-ink-900/85 p-2 pr-4 text-left shadow-2xl shadow-black/40 backdrop-blur-xl transition hover:-translate-y-0.5 hover:border-white/20 [view-transition-name:np-shell] sm:right-6 sm:bottom-6"
-            mix={on('click', () => void setOpen(true))}
-          >
-            <Cover src={track.imageUrl} class="size-12 shrink-0 rounded-xl" transition />
-            <span class="min-w-0 flex-1">
-              <span class="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.12em] text-ink-400 uppercase">
-                {live ? <Equalizer playing={playing} /> : null}
-                {status}
+          <div class="fixed right-4 bottom-4 z-40 flex w-80 max-w-[calc(100vw-2rem)] items-center gap-1 overflow-hidden rounded-2xl border border-white/10 bg-ink-900/85 p-2 shadow-2xl shadow-black/40 backdrop-blur-xl transition hover:-translate-y-0.5 hover:border-white/20 [view-transition-name:np-shell] sm:right-6 sm:bottom-6">
+            <button
+              type="button"
+              aria-label={`${status}: ${track.name} by ${track.artists}. Open player`}
+              class="flex min-w-0 flex-1 items-center gap-3 rounded-xl pr-2 text-left"
+              mix={on('click', () => void setOpen(true))}
+            >
+              <Cover src={track.imageUrl} class="size-12 shrink-0 rounded-xl" transition />
+              <span class="min-w-0 flex-1">
+                <span class="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.12em] text-ink-400 uppercase">
+                  {live ? <Equalizer playing={playing} /> : null}
+                  <span class="truncate">{status}</span>
+                </span>
+                <span class="block truncate text-sm font-semibold">{track.name}</span>
+                <span class="block truncate text-xs text-ink-400">{track.artists}</span>
               </span>
-              <span class="block truncate text-sm font-semibold">{track.name}</span>
-              <span class="block truncate text-xs text-ink-400">{track.artists}</span>
-            </span>
+            </button>
+            {controllable ? (
+              <ControlButton action={playing ? 'pause' : 'play'} busy={pending !== null} onCommand={onCommand} />
+            ) : null}
             {elapsed !== null && track.durationMs ? (
-              <span class="absolute inset-x-0 bottom-0 h-0.5 bg-white/5">
+              <span class="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-white/5">
                 <ProgressFill key={receivedAt} progressMs={elapsed} durationMs={track.durationMs} playing={playing} class="" />
               </span>
             ) : null}
-          </button>
+          </div>
         )
       }
 
@@ -750,9 +969,14 @@ export const NowPlayingBadge = clientEntry(
 
               {elapsed !== null && track.durationMs ? (
                 <div class="mt-6">
-                  <div class="h-1 overflow-hidden rounded-full bg-white/10">
+                  <SeekBar
+                    durationMs={track.durationMs}
+                    elapsedMs={elapsed}
+                    enabled={controllable && live}
+                    onSeek={(positionMs) => void command({ action: 'seek', positionMs: String(Math.round(positionMs)) })}
+                  >
                     <ProgressFill key={receivedAt} progressMs={elapsed} durationMs={track.durationMs} playing={playing} class="rounded-full" />
-                  </div>
+                  </SeekBar>
                   <div class="mt-1.5 flex justify-between text-xs text-ink-400 tabular-nums">
                     <Clock key={receivedAt} progressMs={elapsed} durationMs={track.durationMs} playing={playing} />
                     <span>{clock(track.durationMs)}</span>
@@ -760,17 +984,41 @@ export const NowPlayingBadge = clientEntry(
                 </div>
               ) : null}
 
+              {controllable ? (
+                <div class="mt-5 flex items-center justify-center gap-4">
+                  {live ? <ControlButton action="previous" busy={pending === 'previous'} onCommand={onCommand} /> : null}
+                  <ControlButton action={playing ? 'pause' : 'play'} primary busy={pending === 'play' || pending === 'pause'} onCommand={onCommand} />
+                  {live ? <ControlButton action="next" busy={pending === 'next'} onCommand={onCommand} /> : null}
+                </div>
+              ) : null}
+              {nowPlaying.device && live ? (
+                <p class="mt-3 flex items-center justify-center gap-1.5 text-xs text-brand-300">
+                  <svg viewBox="0 0 24 24" class="size-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <path d="M4 6h16v10H4zM8 20h8M12 16v4" />
+                  </svg>
+                  Playing on {nowPlaying.device.name}
+                </p>
+              ) : null}
+
               <div class="mt-6 flex flex-wrap gap-2">
-                <a href={spotifyUrl(track.uri, `${track.name} ${track.artist}`)} target="_blank" rel="noreferrer" class="btn-primary">
+                <a href={spotifyUrl(track.uri, `${track.name} ${track.artist}`)} target="_blank" rel="noreferrer" class={controllable ? 'btn-ghost' : 'btn-primary'}>
                   Open in Spotify
                 </a>
               </div>
+              {nowPlaying.live === 'ok' && !nowPlaying.canControl ? (
+                <p class="mt-4 text-sm text-ink-400">
+                  <a data-rmx-document href={reconnectHref()} class="font-semibold text-ink-200 underline">
+                    Reconnect Spotify
+                  </a>{' '}
+                  to control playback and add songs to your queue from here.
+                </p>
+              ) : null}
 
               {nowPlaying.live === 'reconnect' ? (
                 <p class="mt-6 rounded-xl border border-amber-400/25 bg-amber-400/5 px-4 py-3 text-sm text-amber-100">
                   Showing your last play.{' '}
                   {/* data-rmx-document: login redirects off-site to Spotify, so it must be a full page load. */}
-                  <a data-rmx-document href={`${handle.props.loginHref}?returnTo=${encodeURIComponent(location.pathname + location.search)}`} class="font-semibold underline">
+                  <a data-rmx-document href={reconnectHref()} class="font-semibold underline">
                     Reconnect Spotify
                   </a>{' '}
                   to see what's playing live.

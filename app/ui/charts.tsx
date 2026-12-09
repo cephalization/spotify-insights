@@ -3,6 +3,7 @@ import type { Handle } from 'remix/component'
 import { formatBucket, type Bucket } from '../lib/range.ts'
 import type { SortBy, TimelinePoint, TopItem } from '../lib/stats.ts'
 import { formatDuration, formatMinutes, formatNumber, spotifyHref } from './format.ts'
+import { QueueButton } from './public/queue-button.tsx'
 
 // Charts are plain server-rendered SVG/HTML: no client JS, instant first paint, and they print fine.
 
@@ -196,6 +197,7 @@ export function RankList(
                   />
                 </div>
               </div>
+              <QueueButton uri={item.uri} name={item.name} />
               <div class="w-20 shrink-0 text-right tabular-nums">
                 <p class="text-sm font-semibold">{sort === 'plays' ? formatNumber(item.plays) : formatDuration(item.ms)}</p>
                 <p class="text-xs text-ink-500">{sort === 'plays' ? `${formatMinutes(item.ms)} min` : `${formatNumber(item.plays)} plays`}</p>

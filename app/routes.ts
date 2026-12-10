@@ -33,6 +33,10 @@ export const routes = route({
     command: post('/now-playing/command'),
   },
 
+  web: {
+    index: get('/artist-web'),
+  },
+
   explore: {
     rediscover: get('/rediscover'),
     artist: get('/artists/:name'),

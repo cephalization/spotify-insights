@@ -14,6 +14,7 @@ import nowPlayingController from './actions/now-playing/controller.tsx'
 import exploreController from './actions/explore/controller.tsx'
 import rewindController from './actions/rewind/controller.tsx'
 import transferController from './actions/transfer/controller.tsx'
+import webController from './actions/web/controller.tsx'
 import { assets } from './assets.ts'
 import { isProduction } from './env.ts'
 import { authMiddleware, sessionMiddleware } from './middleware/auth.ts'
@@ -47,5 +48,6 @@ router.map(routes.rewind, rewindController)
 router.map(routes.history, historyController)
 router.map(routes.nowPlaying, nowPlayingController)
 router.map(routes.explore, exploreController)
+router.map(routes.web, webController)
 router.map(routes.data, dataController)
 router.map(routes.transfer, transferController)

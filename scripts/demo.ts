@@ -149,4 +149,110 @@ if (existing.n === 0) {
   console.log(`Seeded ${plays.length.toLocaleString()} plays.`)
 }
 
+// Scenes for the artist web: groups of artists you listen to in the same sessions and keep on the same
+// playlists, with a few artists who bridge two scenes. Seeded once, separately, so older demo
+// databases get them too.
+const scenesSeeded = db.query<{ value: string }, []>("SELECT value FROM app_state WHERE key = 'demo:scenes'").get()
+if (!scenesSeeded) {
+  console.log('Seeding demo scenes for the artist web…')
+  let seed = 7
+  const random = () => ((seed = (seed * 1_664_525 + 1_013_904_223) % 2 ** 32) / 2 ** 32)
+  const pickOne = <T,>(items: readonly T[]) => items[Math.floor(random() * items.length)]!
+  const scenes = [
+    { name: 'Late Night Jazz', hue: 40, artists: ['Blue Hour Trio', 'Ada Lindqvist', 'The Smoke Room', 'Cassius Reed', 'Velour Quartet', 'Nina Okafor', 'Midnight Standard', 'Teo Marchetti'] },
+    { name: 'Hard Edges', hue: 0, artists: ['Iron Choir', 'Rust Belt Saints', 'Black Meridian', 'Sever', 'Thunder Ledger', 'Glass Jaw', 'Ashfall', 'Kilowatt'] },
+    { name: 'Bedroom Pop', hue: 320, artists: ['soft serve', 'Lola Haze', 'paper moons', 'Fern & Fable', 'June Kitamura', 'cassette girl', 'Daisy Arcade', 'mellowfuzz'] },
+    { name: 'Warehouse', hue: 190, artists: ['KLOKWERK', 'Subsonic Tide', 'Ravel Unit', 'Ostinato', 'Pulse Theory', 'Grid Ghost', 'Low End Society', 'Ninefold'] },
+    { name: 'Front Porch', hue: 90, artists: ['Willow Creek Band', 'Hattie Monroe', 'The Gravel Road', 'Elias Fenn', 'Copperhead Kin', 'Prairie Lights', 'Sadie Bell', 'Old Mill Ramblers'] },
+  ]
+  // Artists who belong to two scenes.
+  const bridges: [number, number, string][] = [
+    [0, 4, 'Jesse Calloway'],
+    [2, 3, 'Neon Lullaby'],
+    [1, 3, 'Concrete Psalm'],
+  ]
+  const members = scenes.map((scene) => [...scene.artists])
+  for (let [a, b, name] of bridges) members[a]!.push(name), members[b]!.push(name)
+  const all = [...new Set(members.flat())]
+  const sceneOf = new Map(all.map((name) => [name, members.findIndex((list) => list.includes(name))]))
+  const trackOf = (artist: string, n: number) => `spotify:track:scene${all.indexOf(artist)}x${n}`
+  for (let artist of all) {
+    let index = all.indexOf(artist)
+    let hue = scenes[sceneOf.get(artist)!]!.hue + (index % 5) * 9
+    for (let n = 0; n < 4; n++) {
+      db.query('INSERT OR IGNORE INTO tracks (uri, name, artist_name, artist_uri, album_name, image_url, enriched_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+        trackOf(artist, n),
+        ['Opening', 'Second Wind', 'Hold Still', 'Last Call'][n]!,
+        artist,
+        `spotify:artist:scene${index}`,
+        `${artist} LP`,
+        `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="hsl(${hue} 55% 45%)"/></svg>`)}`,
+        Date.now(),
+      )
+    }
+  }
+
+  // Playlists made by others, played from in recent (synced) sessions.
+  const sources = scenes.map((scene, i) => [`spotify:playlist:demo-src${i}`, `${scene.name} Essentials`] as const)
+  for (let [uri, name] of sources) {
+    db.query("INSERT OR IGNORE INTO contexts (uri, type, name, owner_name, fetched_at) VALUES (?, 'playlist', ?, 'Spotify', ?)").run(uri, name, Date.now())
+  }
+
+  // Each scene has a favourite few: weight artists so plays aren't uniform.
+  const weightOf = (artist: string) => 1 / (1 + (all.indexOf(artist) % 8) * 0.45)
+  const plays = []
+  const now = Date.now()
+  for (let session = 0; session < 1400; session++) {
+    let start = now - Math.floor(random() * 1095) * 86_400_000 - Math.floor(random() * 86_400_000)
+    let scene = Math.floor(random() * random() * scenes.length * 1.2) % scenes.length
+    let synced = now - start < 120 * 86_400_000
+    let source = synced && random() < 0.5 ? sources[scene]! : null
+    let at = start
+    let length = 4 + Math.floor(random() * 10)
+    for (let n = 0; n < length; n++) {
+      let pool = random() < 0.88 ? members[scene]! : pickOne(members)
+      let total = pool.reduce((sum, artist) => sum + weightOf(artist), 0)
+      let roll = random() * total
+      let artist = pool.find((name) => (roll -= weightOf(name)) < 0) ?? pool[0]!
+      let ms = 150_000 + Math.floor(random() * 90_000)
+      at += ms + Math.floor(random() * 20_000)
+      plays.push({
+        source: synced ? 'sync' : 'history',
+        play: {
+          playedAt: at,
+          trackUri: trackOf(artist, Math.floor(random() * random() * 4)),
+          trackName: 'Opening',
+          artistName: artist,
+          albumName: `${artist} LP`,
+          msPlayed: ms,
+          contextType: source ? 'playlist' : synced ? 'album' : null,
+          contextUri: source?.[0] ?? null,
+        },
+      })
+    }
+  }
+  for (let play of plays) {
+    play.play.trackName = ['Opening', 'Second Wind', 'Hold Still', 'Last Call'][Number(play.play.trackUri.split('x').at(-1))]!
+  }
+  insertPlays('demo', 'history', plays.filter((p) => p.source === 'history').map((p) => p.play))
+  insertPlays('demo', 'sync', plays.filter((p) => p.source === 'sync').map((p) => p.play))
+
+  // Your own playlists: one per scene, plus a mixed one, already indexed.
+  const ownPlaylists = [
+    ...scenes.map((scene, i) => ({ uri: `spotify:playlist:demo-own${i}`, name: `my ${scene.name.toLowerCase()}`, artists: members[i]!.slice(0, 6) })),
+    { uri: 'spotify:playlist:demo-own-mix', name: 'road trip 2024', artists: [members[0]![0]!, members[4]![1]!, members[4]![2]!, members[2]![0]!] },
+  ]
+  for (let playlist of ownPlaylists) {
+    db.query('INSERT OR IGNORE INTO user_playlists (user_id, uri, name, snapshot_id, indexed_at) VALUES (?, ?, ?, ?, ?)').run('demo', playlist.uri, playlist.name, 'demo', Date.now())
+    for (let artist of playlist.artists) {
+      for (let n = 0; n < 2; n++) {
+        db.query('INSERT OR IGNORE INTO playlist_tracks (user_id, playlist_uri, track_uri) VALUES (?, ?, ?)').run('demo', playlist.uri, trackOf(artist, n))
+      }
+    }
+  }
+  db.query("INSERT INTO app_state (key, value) VALUES ('playlist_index:demo', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(String(Date.now() + 10 * 365 * 86_400_000))
+  db.query("INSERT INTO app_state (key, value) VALUES ('demo:scenes', '1')").run()
+  console.log(`Seeded ${plays.length.toLocaleString()} scene plays.`)
+}
+
 await import('../server.ts')

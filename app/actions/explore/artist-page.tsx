@@ -43,9 +43,14 @@ export function ArtistPage(handle: Handle<{ user: User; artist: ArtistProfile }>
                   ))}
                 </ul>
               ) : null}
-              <a href={spotifyHref(artist.uri, artist.name)} target="_blank" rel="noreferrer" class="btn-ghost mt-4">
-                Open in Spotify ↗
-              </a>
+              <div class="mt-4 flex flex-wrap gap-2">
+                <a href={spotifyHref(artist.uri, artist.name)} target="_blank" rel="noreferrer" class="btn-ghost">
+                  Open in Spotify ↗
+                </a>
+                <a href={`${routes.web.index.href()}?artist=${encodeURIComponent(artist.name)}`} class="btn-ghost">
+                  See their connections
+                </a>
+              </div>
             </div>
           </div>
         </section>

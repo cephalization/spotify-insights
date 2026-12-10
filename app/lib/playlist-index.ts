@@ -1,7 +1,8 @@
 import { bumpDataVersion } from './cache.ts'
+import { upsertTrack } from './catalog.ts'
 import { db } from './db.ts'
 import { createSpotifyClient, pickImage, SpotifyApiError, type SpotifyClient } from './spotify/client.ts'
-import type { SpotifyPlaylist } from './spotify/types.ts'
+import type { SpotifyPlaylist, SpotifyTrack } from './spotify/types.ts'
 
 // "In N of your playlists" needs to know what's in each playlist, and there's no reverse lookup in the
 // API. So keep a local index of the user's own playlists (the only ones Dev Mode lets us read) and
@@ -73,15 +74,15 @@ async function refresh(userId: string, client: SpotifyClient): Promise<PlaylistI
       let previous = known.get(playlist.uri)
       let unchanged = previous?.indexedAt && playlist.snapshot_id && previous.snapshot === playlist.snapshot_id
       if (unchanged) continue
-      let uris: string[]
+      let tracks: SpotifyTrack[]
       try {
-        uris = (await client.playlistTracks(playlist.id)).map((track) => track.uri)
+        tracks = await client.playlistTracks(playlist.id)
       } catch (error) {
         // A playlist that vanished or turned unreadable mid-refresh: skip it, keep going.
         if (error instanceof SpotifyApiError && [403, 404].includes(error.status)) continue
         throw error
       }
-      savePlaylist(userId, playlist, uris)
+      savePlaylist(userId, playlist, tracks)
     }
 
     db.query('INSERT INTO app_state (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(
@@ -100,8 +101,14 @@ async function refresh(userId: string, client: SpotifyClient): Promise<PlaylistI
   return { ...playlistIndexStatus(userId), running: false }
 }
 
-function savePlaylist(userId: string, playlist: SpotifyPlaylist, trackUris: string[]) {
+const knownTrack = db.query<{ found: number }, [string]>('SELECT 1 AS found FROM tracks WHERE uri = ?')
+
+function savePlaylist(userId: string, playlist: SpotifyPlaylist, tracks: SpotifyTrack[]) {
+  let trackUris = tracks.map((track) => track.uri)
   db.transaction(() => {
+    // Songs you've never played are in no other table: keep their credits (the artist web needs to
+    // know who's on each playlist) without overwriting richer rows.
+    for (let track of tracks) if (!knownTrack.get(track.uri)) upsertTrack(track)
     db.query(
       `INSERT INTO user_playlists (user_id, uri, name, image_url, snapshot_id, indexed_at) VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (user_id, uri) DO UPDATE SET name = excluded.name, image_url = excluded.image_url,

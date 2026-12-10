@@ -296,6 +296,8 @@ test('the playlist index reads only your own playlists and skips unchanged ones'
   let status = await ensurePlaylistIndex(USER, client)
   expect(status.indexedAt).toBeNumber()
   expect(reads).toEqual(['mine', 'collab'])
+  // Their songs land in the catalog even if never played, credits and all (the artist web uses them).
+  expect(db.query<{ artist: string }, []>("SELECT artist_name AS artist FROM tracks WHERE uri = 'spotify:track:other'").get()?.artist).toBe('Star, Guest')
   expect(playlistsContaining(USER, 'spotify:track:hit').map((p) => p.name)).toEqual(['COLLAB', 'MINE'])
   expect(getTrackStory(USER, { key: 'spotify:track:hit', uri: 'spotify:track:hit', name: 'Hit', artists: 'Star', artist: 'Star', album: 'Big', albumUri: null, imageUrl: null, durationMs: 1, releaseDate: null }).inPlaylists).toHaveLength(2)
 

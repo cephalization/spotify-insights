@@ -179,6 +179,11 @@ const migrations = [
     seen_at INTEGER NOT NULL
   );
   `,
+  /* sql */ `
+  -- The playlist index now also stores each playlist's tracks in the catalog (for the artist web).
+  -- Forget snapshots so the next refresh reads every playlist once more.
+  UPDATE user_playlists SET snapshot_id = NULL;
+  `,
 ]
 
 export type DB = Database

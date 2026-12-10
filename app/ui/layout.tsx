@@ -6,13 +6,14 @@ import type { User } from '../lib/users.ts'
 import { routes } from '../routes.ts'
 import { NowPlayingBadge } from './public/now-playing.tsx'
 
-export type Section = 'dashboard' | 'history' | 'rewind' | 'rediscover' | 'spotify-top' | 'data' | 'transfer'
+export type Section = 'dashboard' | 'history' | 'rewind' | 'rediscover' | 'web' | 'spotify-top' | 'data' | 'transfer'
 
 const NAV: { section: Section; label: string; href: string }[] = [
   { section: 'dashboard', label: 'Insights', href: routes.dashboard.index.href() },
   { section: 'history', label: 'History', href: routes.history.index.href() },
   { section: 'rewind', label: 'Rewind', href: routes.rewind.index.href() },
   { section: 'rediscover', label: 'Rediscover', href: routes.explore.rediscover.href() },
+  { section: 'web', label: 'Artist Web', href: routes.web.index.href() },
   { section: 'spotify-top', label: "Spotify's Top", href: routes.dashboard.spotifyTop.href() },
   { section: 'data', label: 'Data & Sync', href: routes.data.index.href() },
   { section: 'transfer', label: 'Playlists', href: routes.transfer.index.href() },

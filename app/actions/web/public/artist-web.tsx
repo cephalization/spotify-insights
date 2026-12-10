@@ -155,8 +155,9 @@ export const ArtistWebView = clientEntry(import.meta.url, function ArtistWebView
         let dy = y[j]! - y[i]!
         let d2 = dx * dx + dy * dy || 0.01
         let d = Math.sqrt(d2)
-        let f = (-420 * alpha) / d2
-        let gap = radius[i]! + radius[j]! + 6 - d
+        let f = (-700 * alpha) / d2
+        // Room for a label between neighbours, not just for the dots.
+        let gap = radius[i]! + radius[j]! + 22 - d
         if (gap > 0) f -= (gap / d) * 0.5
         vx[i]! += dx * f
         vy[i]! += dy * f
@@ -169,7 +170,7 @@ export const ArtistWebView = clientEntry(import.meta.url, function ArtistWebView
       let dx = x[b]! - x[a]!
       let dy = y[b]! - y[a]!
       let d = Math.sqrt(dx * dx + dy * dy) || 0.01
-      let rest = radius[a]! + radius[b]! + 34 + 110 * (1 - link.norm)
+      let rest = radius[a]! + radius[b]! + 50 + 140 * (1 - link.norm)
       let k = ((d - rest) / d) * (0.03 + 0.12 * link.norm) * alpha
       vx[a]! += dx * k
       vy[a]! += dy * k
@@ -336,18 +337,19 @@ export const ArtistWebView = clientEntry(import.meta.url, function ArtistWebView
       let sy = y[i]! * zoom + panY
       if (sx < -50 || sx > width + 50 || sy < -20 || sy > height + 20) continue
       let strong = i === center || i === selected
-      ctx.font = `${strong ? 600 : 500} ${strong ? 13 : 11.5}px InterVariable, Inter, system-ui, sans-serif`
+      ctx.font = `${strong ? 650 : 550} ${strong ? 14 : 12.5}px InterVariable, Inter, system-ui, sans-serif`
       let label = nodes[i]!.name
-      let w = ctx.measureText(label).width + 6
-      let h = strong ? 17 : 15
+      let w = ctx.measureText(label).width + 10
+      let h = strong ? 20 : 18
       let top = sy + radius[i]! * zoom + 3
       let box: [number, number, number, number] = [sx - w / 2, top, sx + w / 2, top + h]
       if (!strong && placed.some((p) => box[0] < p[2] && box[2] > p[0] && box[1] < p[3] && box[3] > p[1])) continue
       placed.push(box)
-      ctx.lineWidth = 3.5
-      ctx.strokeStyle = 'oklch(0.13 0.008 260 / 0.9)'
+      // A solid halo the colour of the page lifts the label off lines and dots behind it.
+      ctx.lineWidth = 5
+      ctx.strokeStyle = 'oklch(0.13 0.008 260)'
       ctx.strokeText(label, sx, top + 1)
-      ctx.fillStyle = strong ? 'oklch(0.98 0.002 260)' : center !== null ? 'oklch(0.88 0.006 260)' : 'oklch(0.75 0.01 260)'
+      ctx.fillStyle = strong ? 'oklch(0.98 0.002 260)' : 'oklch(0.9 0.006 260)'
       ctx.fillText(label, sx, top + 1)
     }
   }

@@ -4,7 +4,7 @@ import { WEB_SIZES, type ArtistWeb, type WebEdge, type WebLayer, type WebNode } 
 import type { User } from '../../lib/users.ts'
 import { routes } from '../../routes.ts'
 import { AppShell, EmptyState } from '../../ui/layout.tsx'
-import { ArtistWebView, edgeWeight, LAYERS, pluralize } from './public/artist-web.tsx'
+import { ArtistWebView, edgeWeight, formatDay, LAYERS, pluralize } from './public/artist-web.tsx'
 
 const STRONGEST = 30
 /** Cards shown before "Show more". */
@@ -23,7 +23,7 @@ export function ArtistWebPage(handle: Handle<{ user: User; web: ArtistWeb; size:
       )
     }
 
-    let all = new Set<WebLayer>(LAYERS.map((layer) => layer.key))
+    let all = new Set<WebLayer>(LAYERS.filter((layer) => layer.on).map((layer) => layer.key))
     let strongest = [...web.edges].sort((p, q) => edgeWeight(q, all) - edgeWeight(p, all)).slice(0, STRONGEST)
     let top = strongest[0] ? edgeWeight(strongest[0], all) : 1
 
@@ -31,7 +31,8 @@ export function ArtistWebPage(handle: Handle<{ user: User; web: ArtistWeb; size:
       <AppShell user={user} section="web" title="Artist web">
         <p class="-mt-5 mb-6 max-w-3xl text-sm text-ink-400">
           Your {web.nodes.length} most-played artists, connected by how you actually listen: who you play back to back, who shares your
-          playlists, and who you find in the same mixes. Click an artist to see who they're tied to and why.
+          playlists, who records together, and who you find in the same mixes. Shaded areas are scenes, groups that belong together.
+          Click an artist to see who they're tied to and why, or press play to watch the web grow since {web.years.first}.
         </p>
 
         <ArtistWebView web={web} size={size} sizes={WEB_SIZES} initialArtist={artist} />
@@ -39,7 +40,7 @@ export function ArtistWebPage(handle: Handle<{ user: User; web: ArtistWeb; size:
         <section class="mt-12">
           <h2 class="font-display text-2xl font-semibold tracking-tight">Strongest connections</h2>
           <p class="mt-1 mb-6 max-w-2xl text-sm text-ink-400">
-            The pairs that belong together most in your listening, across all three layers and relative to how much you play each artist.
+            The pairs that belong together most in your listening, by everything except discovery dates, and relative to how much you play each artist.
           </p>
           <ol class="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
             {strongest.slice(0, SHOWN).map((edge, i) => (
@@ -82,6 +83,10 @@ const ICONS: Record<WebLayer, string> = {
   sessions: 'M7 7h11l-3-3M17 17H6l3 3',
   // A list.
   playlists: 'M4 6h10M4 12h10M4 18h6M17 14v6m0 0a2 2 0 1 1-2-2 2 2 0 0 1 2 2Zm0-6 3-1',
+  // Two people.
+  features: 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm-6 9a6 6 0 0 1 12 0M16 11a3 3 0 1 0 0-6M17 14a6 6 0 0 1 4 6',
+  // A star burst.
+  discovered: 'M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8',
   // A radio wave.
   sources: 'M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2Zm-4.2 3.2a6 6 0 0 1 0-8.4m8.4 0a6 6 0 0 1 0 8.4M5 19a10 10 0 0 1 0-14m14 0a10 10 0 0 1 0 14',
 }
@@ -118,9 +123,9 @@ function ConnectionCard(handle: Handle<{ edge: WebEdge; rank: number; web: Artis
     let { edge, rank, web, top } = handle.props
     let a = web.nodes[edge.a]!
     let b = web.nodes[edge.b]!
-    let all = new Set<WebLayer>(LAYERS.map((layer) => layer.key))
+    let all = new Set<WebLayer>(LAYERS.filter((layer) => layer.on).map((layer) => layer.key))
     let strength = Math.max(6, Math.round(Math.sqrt(edgeWeight(edge, all) / top) * 100))
-    let { sessions, playlists, sources } = edge
+    let { sessions, playlists, sources, features, discovered } = edge
     return (
       <li class="card flex flex-col gap-4 p-5">
         <div class="flex items-center gap-4">
@@ -169,12 +174,27 @@ function ConnectionCard(handle: Handle<{ edge: WebEdge; rank: number; web: Artis
               more={playlists.count - playlists.names.length}
             />
           ) : null}
+          {features ? (
+            <Reason
+              layer="features"
+              title={features.count === 1 ? 'On a song together' : `On ${features.count} songs together`}
+              names={features.names}
+              more={features.count - features.names.length}
+            />
+          ) : null}
           {sources ? (
             <Reason
               layer="sources"
               title={sources.count === 1 ? 'Both played from the same mix' : `Both played from ${sources.count} mixes and playlists`}
               names={sources.names}
               more={sources.count - sources.names.length}
+            />
+          ) : null}
+          {discovered ? (
+            <Reason
+              layer="discovered"
+              title={`First heard on the same day, ${formatDay(discovered.day)}`}
+              detail={discovered.others ? `along with ${pluralize(discovered.others, 'other artist')} of yours` : undefined}
             />
           ) : null}
         </ul>

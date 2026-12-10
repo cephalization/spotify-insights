@@ -2,19 +2,29 @@ import { clientEntry, on, ref, type Handle } from 'remix/component'
 
 import type { ArtistWeb, WebEdge, WebLayer, WebNode } from '../../../lib/artist-web.ts'
 import { routes } from '../../../routes.ts'
+import { convexHull, detectScenes } from './scenes.ts'
 
 // The artist web, drawn on a canvas with a small force simulation (no dependencies): artists repel,
 // connections pull. The server sends every connection with a score per layer; the browser combines
 // the enabled layers, keeps each artist's strongest few as springs, and lays them out.
 
-export const LAYERS: { key: WebLayer; label: string; hint: string }[] = [
-  { key: 'sessions', label: 'Back to back', hint: 'Played one right after the other' },
-  { key: 'playlists', label: 'Your playlists', hint: 'Together on playlists you made' },
-  { key: 'sources', label: 'Same sources', hint: "Played from the same playlists, mixes and radio that aren't yours" },
+export const LAYERS: { key: WebLayer; label: string; hint: string; on: boolean }[] = [
+  { key: 'sessions', label: 'Back to back', hint: 'Played one right after the other', on: true },
+  { key: 'playlists', label: 'Your playlists', hint: 'Together on playlists you made', on: true },
+  { key: 'features', label: 'Collaborations', hint: 'Credited on the same song', on: true },
+  { key: 'sources', label: 'Same sources', hint: "Played from the same playlists, mixes and radio that aren't yours", on: true },
+  { key: 'discovered', label: 'Found together', hint: 'First heard on the same day', on: false },
 ]
 
 /** Springs per artist: enough to place it among its people, few enough to stay readable. */
 const LINKS_PER_NODE = 4
+/** Neighbours per artist that count towards its scene. */
+const SCENE_LINKS = 6
+/** Smaller groups aren't drawn as scenes. */
+const MIN_SCENE = 3
+/** How far a scene's shaded area reaches past its artists, in world units. */
+const SCENE_PAD = 30
+const REPLAY_STEP_MS = 1100
 /** Lines drawn from a focused artist, beyond any strong ones. */
 const FOCUS_LINES = 12
 const PRESETTLE_TICKS = 260
@@ -54,17 +64,30 @@ export function describeEdge(edge: WebEdge, nodes: WebNode[], from: number, laye
   if (edge.playlists && layers.has('playlists')) {
     lines.push(`On ${pluralize(edge.playlists.count, 'playlist')} of yours: ${listNames(edge.playlists.names, edge.playlists.count)}`)
   }
+  if (edge.features && layers.has('features')) {
+    lines.push(`${edge.features.count === 1 ? 'On a song together' : `On ${edge.features.count} songs together`}: ${listNames(edge.features.names, edge.features.count)}`)
+  }
   if (edge.sources && layers.has('sources')) {
     lines.push(`Both played from ${listNames(edge.sources.names, edge.sources.count)}`)
   }
+  if (edge.discovered && layers.has('discovered')) {
+    lines.push(`Both first heard on ${formatDay(edge.discovered.day)}`)
+  }
   return lines
+}
+
+/** A YYYY-MM-DD day as "3 Mar 2021", the same on the server and in any browser. */
+export function formatDay(day: string) {
+  return new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 }
 
 export function edgeWeight(edge: WebEdge, layers: ReadonlySet<WebLayer>) {
   return (
     (layers.has('sessions') ? (edge.sessions?.score ?? 0) : 0) +
     (layers.has('playlists') ? (edge.playlists?.score ?? 0) : 0) +
-    (layers.has('sources') ? (edge.sources?.score ?? 0) : 0)
+    (layers.has('sources') ? (edge.sources?.score ?? 0) : 0) +
+    (layers.has('features') ? (edge.features?.score ?? 0) : 0) +
+    (layers.has('discovered') ? (edge.discovered?.score ?? 0) : 0)
   )
 }
 
@@ -99,7 +122,8 @@ export const ArtistWebView = clientEntry(import.meta.url, function ArtistWebView
   let { web } = handle.props
   let nodes = web.nodes
   let n = nodes.length
-  let layers = new Set<WebLayer>(LAYERS.map((layer) => layer.key).filter((key) => web.totals[key] > 0))
+  let layers = new Set<WebLayer>(LAYERS.filter((layer) => layer.on && web.totals[layer.key] > 0).map((layer) => layer.key))
+  if (layers.size === 0) for (let layer of LAYERS) if (web.totals[layer.key] > 0) layers.add(layer.key)
 
   // Discovery years for color.
   let years = nodes.map((node) => year(node.firstPlayed))
@@ -107,7 +131,25 @@ export const ArtistWebView = clientEntry(import.meta.url, function ArtistWebView
   let maxYear = Math.max(...years)
   let yearT = years.map((y) => (maxYear === minYear ? 1 : (y - minYear) / (maxYear - minYear)))
   let maxPlays = Math.max(1, ...nodes.map((node) => node.plays))
-  let radius = nodes.map((node) => 5 + 19 * Math.sqrt(node.plays / maxPlays))
+  let sizeFor = (plays: number) => 5 + 19 * Math.sqrt(plays / maxPlays)
+  let radius = nodes.map((node) => sizeFor(node.plays))
+
+  // The replay: which year the web is shown as of (null: today), and each artist's plays so far by then.
+  let replayYear: number | null = null
+  let replayTimer: ReturnType<typeof setTimeout> | undefined
+  let cumulative = nodes.map((node) => {
+    let sum = 0
+    return node.years.map((plays) => (sum += plays))
+  })
+  let visible = (i: number) => replayYear === null || years[i]! <= replayYear
+  let drawRadius = (i: number) =>
+    replayYear === null ? radius[i]! : sizeFor(cumulative[i]![Math.min(replayYear - web.years.first, cumulative[i]!.length - 1)] ?? 0)
+
+  // Scenes (see scenes.ts), recomputed with the layers.
+  let showScenes = true
+  let scene: number[] = []
+  let sceneNames: string[] = []
+  let sceneSizes: number[] = []
 
   // Simulation state, in world units.
   let x = new Float64Array(n)
@@ -144,6 +186,23 @@ export const ArtistWebView = clientEntry(import.meta.url, function ArtistWebView
       let weight = edgeWeight(edge, layers)
       return { edge, weight, norm: strongest ? Math.sqrt(weight / strongest) : 0 }
     })
+
+    let sceneEdges = new Set<WebEdge>()
+    for (let list of neighbors) for (let item of list.slice(0, SCENE_LINKS)) sceneEdges.add(item.edge)
+    scene = detectScenes(
+      n,
+      [...sceneEdges].map((edge) => ({ a: edge.a, b: edge.b, weight: edgeWeight(edge, layers) })),
+    )
+    let count = Math.max(0, ...scene) + 1
+    sceneSizes = Array.from({ length: count }, () => 0)
+    sceneNames = Array.from({ length: count }, () => '')
+    // Nodes are ordered by plays, so a scene's first two members are its best known.
+    let named = Array.from({ length: count }, () => [] as string[])
+    for (let i = 0; i < n; i++) {
+      sceneSizes[scene[i]!]!++
+      if (named[scene[i]!]!.length < 2) named[scene[i]!]!.push(nodes[i]!.name)
+    }
+    sceneNames = named.map((names) => names.join(' · '))
   }
 
   function tick() {
@@ -244,9 +303,10 @@ export const ArtistWebView = clientEntry(import.meta.url, function ArtistWebView
     let best: number | null = null
     let bestD = Infinity
     for (let i = 0; i < n; i++) {
+      if (!visible(i)) continue
       let d = Math.hypot(x[i]! - wx, y[i]! - wy)
       // Small artists get a hit area bigger than their dot.
-      let reach = Math.max(radius[i]!, 9 / zoom)
+      let reach = Math.max(drawRadius(i), 9 / zoom)
       if (d <= reach && d < bestD) {
         best = i
         bestD = d
@@ -261,7 +321,7 @@ export const ArtistWebView = clientEntry(import.meta.url, function ArtistWebView
 
   /** The panel lists every connection; the map highlights the ones that matter. */
   function focusLinks(center: number) {
-    let list = neighbors[center]!
+    let list = neighbors[center]!.filter((item) => visible(item.other))
     let top = list[0]?.weight ?? 1
     return list.filter((item, rank) => rank < FOCUS_LINES || Math.sqrt(item.weight / top) >= 0.4)
   }
@@ -274,7 +334,11 @@ export const ArtistWebView = clientEntry(import.meta.url, function ArtistWebView
     ctx.clearRect(0, 0, width, height)
     ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, dpr * panX, dpr * panY)
 
+    let sceneLabels = showScenes ? drawScenes(ctx) : []
+    ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, dpr * panX, dpr * panY)
+
     let center = focus()
+    if (center !== null && !visible(center)) center = null
     let near = new Set<number>()
     let shown = center === null ? [] : focusLinks(center)
     if (center !== null) near.add(center)
@@ -285,6 +349,7 @@ export const ArtistWebView = clientEntry(import.meta.url, function ArtistWebView
     for (let link of links) {
       let { a, b } = link.edge
       if (center !== null && (a === center || b === center)) continue
+      if (!visible(a) || !visible(b)) continue
       ctx.strokeStyle = `oklch(0.88 0.006 260 / ${(center === null ? 0.07 + 0.28 * link.norm : 0.04).toFixed(3)})`
       ctx.lineWidth = (0.6 + 1.6 * link.norm) / zoom
       ctx.beginPath()
@@ -307,9 +372,10 @@ export const ArtistWebView = clientEntry(import.meta.url, function ArtistWebView
 
     // Artists, biggest last so they sit on top; a surface ring keeps overlapping dots apart.
     for (let i = n - 1; i >= 0; i--) {
+      if (!visible(i)) continue
       let dim = center !== null && !near.has(i)
       ctx.beginPath()
-      ctx.arc(x[i]!, y[i]!, radius[i]!, 0, Math.PI * 2)
+      ctx.arc(x[i]!, y[i]!, drawRadius(i), 0, Math.PI * 2)
       ctx.fillStyle = yearColor(yearT[i]!, dim ? 0.22 : 1)
       ctx.fill()
       ctx.lineWidth = (i === selected ? 2.5 : 1.5) / zoom
@@ -317,22 +383,93 @@ export const ArtistWebView = clientEntry(import.meta.url, function ArtistWebView
       ctx.stroke()
     }
 
-    drawLabels(ctx, center, near)
+    drawLabels(ctx, center, near, sceneLabels)
   }
 
-  function drawLabels(ctx: CanvasRenderingContext2D, center: number | null, near: Set<number>) {
+  let shade: HTMLCanvasElement | undefined
+
+  /**
+   * Each scene as a soft shaded area behind its artists, named after its two best-known artists.
+   * Drawn opaque on a scratch canvas and laid down translucent, so overlaps don't darken.
+   * Returns the label boxes (screen space) so artist labels steer clear of them.
+   */
+  function drawScenes(ctx: CanvasRenderingContext2D): [number, number, number, number][] {
+    shade ??= document.createElement('canvas')
+    if (shade.width !== canvas!.width || shade.height !== canvas!.height) {
+      shade.width = canvas!.width
+      shade.height = canvas!.height
+    }
+    let sctx = shade.getContext('2d')!
+    sctx.setTransform(1, 0, 0, 1, 0, 0)
+    sctx.clearRect(0, 0, shade.width, shade.height)
+    sctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, dpr * panX, dpr * panY)
+    sctx.fillStyle = sctx.strokeStyle = '#fff'
+    sctx.lineJoin = 'round'
+    sctx.lineWidth = SCENE_PAD * 2
+
+    let labels: { text: string; x: number; y: number }[] = []
+    for (let s = 0; s < sceneSizes.length; s++) {
+      if (sceneSizes[s]! < MIN_SCENE) continue
+      let members = [...Array(n).keys()].filter((i) => scene[i] === s && visible(i))
+      if (members.length < MIN_SCENE) continue
+      // Leave out members the layout put far from the rest, so one stray doesn't stretch the area.
+      let cx = members.reduce((sum, i) => sum + x[i]!, 0) / members.length
+      let cy = members.reduce((sum, i) => sum + y[i]!, 0) / members.length
+      let distance = members.map((i) => Math.hypot(x[i]! - cx, y[i]! - cy))
+      let median = [...distance].sort((p, q) => p - q)[Math.floor(distance.length / 2)]!
+      let core = members.filter((_, k) => distance[k]! <= Math.max(median * 2.2, 80))
+      if (core.length < MIN_SCENE) continue
+      let hull = convexHull(core.map((i) => [x[i]!, y[i]!] as [number, number]))
+      sctx.beginPath()
+      hull.forEach(([hx, hy], k) => (k ? sctx.lineTo(hx, hy) : sctx.moveTo(hx, hy)))
+      sctx.closePath()
+      sctx.fill()
+      sctx.stroke()
+      let top = Math.min(...hull.map(([, hy]) => hy)) - SCENE_PAD
+      labels.push({ text: sceneNames[s]!, x: cx * zoom + panX, y: top * zoom + panY - 4 })
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.globalAlpha = 0.045
+    ctx.drawImage(shade, 0, 0)
+    ctx.globalAlpha = 1
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.font = '600 11px InterVariable, Inter, system-ui, sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'bottom'
+    ctx.lineJoin = 'round'
+    let boxes: [number, number, number, number][] = []
+    for (let label of labels) {
+      let text = label.text.toUpperCase()
+      ctx.letterSpacing = '1.2px'
+      let w = ctx.measureText(text).width + 10
+      let box: [number, number, number, number] = [label.x - w / 2, label.y - 16, label.x + w / 2, label.y]
+      if (boxes.some((p) => box[0] < p[2] && box[2] > p[0] && box[1] < p[3] && box[3] > p[1])) continue
+      boxes.push(box)
+      ctx.lineWidth = 4
+      ctx.strokeStyle = 'oklch(0.13 0.008 260)'
+      ctx.strokeText(text, label.x, label.y)
+      ctx.fillStyle = 'oklch(0.68 0.012 260)'
+      ctx.fillText(text, label.x, label.y)
+    }
+    ctx.letterSpacing = '0px'
+    return boxes
+  }
+
+  function drawLabels(ctx: CanvasRenderingContext2D, center: number | null, near: Set<number>, reserved: [number, number, number, number][]) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.textAlign = 'center'
     ctx.textBaseline = 'top'
     ctx.lineJoin = 'round'
-    let placed: [number, number, number, number][] = []
+    let placed: [number, number, number, number][] = [...reserved]
     // The focused artist and its people first, then by plays; a label goes where it fits.
     let order = [...Array(n).keys()]
     if (center !== null) order.sort((p, q) => Number(q === center) - Number(p === center) || Number(near.has(q)) - Number(near.has(p)) || p - q)
     let budget = center !== null ? 80 : Math.max(12, Math.round((width * height) / 9000))
     for (let i of order) {
-      if (placed.length >= budget) break
-      if (center !== null && !near.has(i) && placed.length > near.size) break
+      if (!visible(i)) continue
+      if (placed.length >= budget + reserved.length) break
+      if (center !== null && !near.has(i) && placed.length > near.size + reserved.length) break
       let sx = x[i]! * zoom + panX
       let sy = y[i]! * zoom + panY
       if (sx < -50 || sx > width + 50 || sy < -20 || sy > height + 20) continue
@@ -341,7 +478,7 @@ export const ArtistWebView = clientEntry(import.meta.url, function ArtistWebView
       let label = nodes[i]!.name
       let w = ctx.measureText(label).width + 10
       let h = strong ? 20 : 18
-      let top = sy + radius[i]! * zoom + 3
+      let top = sy + drawRadius(i) * zoom + 3
       let box: [number, number, number, number] = [sx - w / 2, top, sx + w / 2, top + h]
       if (!strong && placed.some((p) => box[0] < p[2] && box[2] > p[0] && box[1] < p[3] && box[3] > p[1])) continue
       placed.push(box)
@@ -419,6 +556,42 @@ export const ArtistWebView = clientEntry(import.meta.url, function ArtistWebView
     rebuild()
     reheat(0.5)
     handle.update()
+  }
+
+  function toggleScenes() {
+    showScenes = !showScenes
+    requestDraw()
+    handle.update()
+  }
+
+  // ---- replay ----
+  let playing = false
+
+  function setReplay(year: number | null) {
+    replayYear = year === null || year >= web.years.last ? null : Math.max(year, web.years.first)
+    requestDraw()
+    handle.update()
+  }
+
+  function stopReplay() {
+    playing = false
+    clearTimeout(replayTimer)
+    handle.update()
+  }
+
+  function playReplay() {
+    if (playing) return stopReplay()
+    playing = true
+    // From the start, or on from wherever the slider is.
+    setReplay(replayYear === null ? web.years.first : replayYear)
+    let step = () => {
+      if (!playing || handle.signal.aborted) return
+      if (replayYear === null) return stopReplay()
+      setReplay(replayYear + 1)
+      if (replayYear === null) stopReplay()
+      else replayTimer = setTimeout(step, REPLAY_STEP_MS)
+    }
+    replayTimer = setTimeout(step, REPLAY_STEP_MS)
   }
 
   function showTooltip(i: number | null, sx = 0, sy = 0) {
@@ -639,6 +812,16 @@ export const ArtistWebView = clientEntry(import.meta.url, function ArtistWebView
               )
             })}
           </div>
+          <button
+            type="button"
+            class="chip flex items-center gap-2 border border-white/10 aria-pressed:border-white/25 aria-pressed:bg-white/10 aria-pressed:text-ink-50"
+            aria-pressed={showScenes ? 'true' : 'false'}
+            title="Shade groups of artists that belong together, named after their best-known two"
+            mix={on('click', toggleScenes)}
+          >
+            <span class={`size-2 rounded-sm ${showScenes ? 'bg-ink-200' : 'bg-ink-700'}`} />
+            Scenes
+          </button>
           <div class="flex items-center gap-1 text-sm text-ink-400">
             <span class="mr-1">Artists</span>
             {sizes.filter((option) => option <= size || nodes.length >= size).map((option) => (
@@ -691,6 +874,42 @@ export const ArtistWebView = clientEntry(import.meta.url, function ArtistWebView
             <p class="mt-1">Size: plays · drag to move, scroll to zoom</p>
           </div>
 
+          {replayYear !== null ? (
+            <p class="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 font-display text-6xl font-bold text-ink-50/15 tabular-nums" aria-live="polite">
+              {replayYear}
+            </p>
+          ) : null}
+
+          {web.years.last > web.years.first ? (
+            <div class="card mt-3 flex items-center gap-3 px-3 py-2 sm:absolute sm:bottom-3 sm:left-1/2 sm:mt-0 sm:w-[28rem] sm:-translate-x-1/2">
+              <button
+                type="button"
+                class="grid size-8 shrink-0 place-items-center rounded-full bg-brand-500 text-ink-950 hover:bg-brand-400"
+                aria-label={playing ? 'Pause the replay' : 'Replay how your web grew, year by year'}
+                title={playing ? 'Pause' : 'Replay how your web grew'}
+                mix={on('click', playReplay)}
+              >
+                <svg viewBox="0 0 24 24" class="size-4" fill="currentColor" aria-hidden="true">
+                  <path d={playing ? 'M7 5h3v14H7zM14 5h3v14h-3z' : 'M8 5.5v13l11-6.5z'} />
+                </svg>
+              </button>
+              <input
+                type="range"
+                class="min-w-0 flex-1 accent-brand-500"
+                min={web.years.first}
+                max={web.years.last}
+                step={1}
+                value={replayYear ?? web.years.last}
+                aria-label="Show your web as of year"
+                mix={on('input', (event) => {
+                  if (playing) stopReplay()
+                  setReplay(Number(event.currentTarget.value))
+                })}
+              />
+              <span class="w-20 shrink-0 text-right text-xs text-ink-400 tabular-nums">{replayYear === null ? 'Today' : `End of ${replayYear}`}</span>
+            </div>
+          ) : null}
+
           <div class="absolute top-3 left-3 flex flex-col gap-1">
             <ZoomButton label="Zoom in" onPress={() => zoomBy(1.3)}>
               +
@@ -717,6 +936,7 @@ export const ArtistWebView = clientEntry(import.meta.url, function ArtistWebView
               nodes={nodes}
               neighbors={neighbors[current]!}
               layers={layers}
+              scene={sceneSizes[scene[current]!]! >= MIN_SCENE ? { name: sceneNames[scene[current]!]!, size: sceneSizes[scene[current]!]! } : null}
               onSelect={(i) => select(i)}
               onClose={() => select(null)}
             />
@@ -730,6 +950,8 @@ export const ArtistWebView = clientEntry(import.meta.url, function ArtistWebView
 function emptyHint(layer: WebLayer) {
   if (layer === 'playlists') return "Your playlists haven't been read yet. They're indexed in the background; check back soon."
   if (layer === 'sources') return 'No plays from playlists or mixes yet. Spotify only reports where a play came from for synced plays.'
+  if (layer === 'features') return 'None of your artists share a song credit yet. Credits fill in as artwork and details are fetched (Data & Sync).'
+  if (layer === 'discovered') return 'Your history is too short to tell when you found each artist.'
   return 'Not enough listening yet.'
 }
 
@@ -756,10 +978,11 @@ function Panel(
     layers: ReadonlySet<WebLayer>
     onSelect: (i: number) => void
     onClose: () => void
+    scene: { name: string; size: number } | null
   }>,
 ) {
   return () => {
-    let { node, index, nodes, neighbors, layers, onSelect, onClose } = handle.props
+    let { node, index, nodes, neighbors, layers, onSelect, onClose, scene } = handle.props
     let top = neighbors[0]?.weight ?? 1
     return (
       <aside class="card animate-rise mt-3 flex max-h-[72vh] flex-col overflow-hidden min-[900px]:absolute min-[900px]:top-3 min-[900px]:right-3 min-[900px]:bottom-3 min-[900px]:mt-0 min-[900px]:max-h-none min-[900px]:w-80">
@@ -774,6 +997,11 @@ function Panel(
             <p class="text-xs text-ink-400">
               {pluralize(node.plays, 'play')} · {pluralize(node.tracks, 'song')} · first heard {year(node.firstPlayed)}
             </p>
+            {scene ? (
+              <p class="mt-0.5 truncate text-xs text-ink-400" title={`One of ${scene.size} artists in this scene`}>
+                Scene: <span class="text-ink-200">{scene.name}</span>
+              </p>
+            ) : null}
             <a href={routes.explore.artist.href({ name: node.name })} class="mt-1 inline-block text-xs font-semibold text-brand-300 hover:underline">
               Artist page →
             </a>

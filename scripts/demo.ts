@@ -255,4 +255,40 @@ if (!scenesSeeded) {
   console.log(`Seeded ${plays.length.toLocaleString()} scene plays.`)
 }
 
+// Collaborations (songs crediting two artists) and a day you found three new artists at once.
+if (!db.query<{ value: string }, []>("SELECT value FROM app_state WHERE key = 'demo:web2'").get()) {
+  let seed = 11
+  const random = () => ((seed = (seed * 1_664_525 + 1_013_904_223) % 2 ** 32) / 2 ** 32)
+  const collabs: [string, string, string][] = [
+    ['Blue Hour Trio', 'Nina Okafor', 'Smoke Signals'],
+    ['Blue Hour Trio', 'Hattie Monroe', 'Porch Light Blues'],
+    ['KLOKWERK', 'Neon Lullaby', 'Pillow Bass'],
+    ['Iron Choir', 'Concrete Psalm', 'Hymn for the Machine'],
+    ['Lola Haze', 'paper moons', 'Two Moons'],
+    ['Aurora Lanes', 'Mira Sol', 'Paper Coast'],
+  ]
+  const found = ['Marisol Vega', 'The Night Ferry', 'Oda Haugen']
+  const now = Date.now()
+  const plays = []
+  for (let [index, [a, b, title]] of collabs.entries()) {
+    let uri = `spotify:track:collab${index}`
+    db.query('INSERT OR IGNORE INTO tracks (uri, name, artist_name, album_name, enriched_at) VALUES (?, ?, ?, ?, ?)').run(uri, title, `${a}, ${b}`, title, now)
+    for (let k = 0; k < 25; k++) {
+      plays.push({ playedAt: now - Math.floor(random() * 900) * 86_400_000 - Math.floor(random() * 80_000_000), trackUri: uri, trackName: title, artistName: a, albumName: title, msPlayed: 200_000 })
+    }
+  }
+  // First heard together on one day about 8 months ago, then kept in rotation.
+  let day = now - 240 * 86_400_000
+  for (let [index, artist] of found.entries()) {
+    let uri = `spotify:track:found${index}`
+    db.query('INSERT OR IGNORE INTO tracks (uri, name, artist_name, album_name, enriched_at) VALUES (?, ?, ?, ?, ?)').run(uri, 'First Light', artist, 'New Arrivals', now)
+    plays.push({ playedAt: day + index * 240_000, trackUri: uri, trackName: 'First Light', artistName: artist, albumName: 'New Arrivals', msPlayed: 200_000 })
+    for (let k = 0; k < 160; k++) {
+      plays.push({ playedAt: day + Math.floor(random() * 230) * 86_400_000 + 3_600_000 + Math.floor(random() * 80_000_000), trackUri: uri, trackName: 'First Light', artistName: artist, albumName: 'New Arrivals', msPlayed: 200_000 })
+    }
+  }
+  insertPlays('demo', 'history', plays)
+  db.query("INSERT INTO app_state (key, value) VALUES ('demo:web2', '1')").run()
+}
+
 await import('../server.ts')

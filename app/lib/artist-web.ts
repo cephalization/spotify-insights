@@ -7,7 +7,9 @@ import { MIN_STREAM_MS } from './stats.ts'
 //
 //   sessions   - you played one right after the other (within a listening session)
 //   playlists  - they share one of your own playlists (a deliberate choice)
+//   features   - they're credited on the same song (features and collaborations)
 //   sources    - you played both from the same playlist, mix or radio someone else made
+//   discovered - you first heard both on the same day
 //
 // Raw counts favour whoever you play most, so each layer is normalized like a cosine:
 // weight(a,b) / sqrt(strength(a) * strength(b)), which puts every pair on a 0..1 scale and lets a
@@ -21,6 +23,8 @@ export interface WebNode {
   firstPlayed: number
   lastPlayed: number
   imageUrl: string | null
+  /** Plays per calendar year, from `ArtistWeb.years.first` on (for the replay). */
+  years: number[]
 }
 
 export interface WebEdge {
@@ -33,15 +37,21 @@ export interface WebEdge {
   playlists?: { count: number; names: string[]; score: number }
   /** Shared sources you played from: how many, and a few names. */
   sources?: { count: number; names: string[]; score: number }
+  /** Songs crediting both: how many, and a few titles. */
+  features?: { count: number; names: string[]; score: number }
+  /** First heard on the same day (YYYY-MM-DD), with how many others of your artists. */
+  discovered?: { day: string; others: number; score: number }
 }
 
-export type WebLayer = 'sessions' | 'playlists' | 'sources'
+export type WebLayer = 'sessions' | 'playlists' | 'features' | 'sources' | 'discovered'
 
 export interface ArtistWeb {
   nodes: WebNode[]
   edges: WebEdge[]
   /** How much each layer had to work with, for the toggles and empty states. */
-  totals: { sessions: number; playlists: number; sources: number }
+  totals: Record<WebLayer, number>
+  /** The calendar years the history spans. */
+  years: { first: number; last: number }
 }
 
 export const WEB_SIZES = [50, 150, 300] as const
@@ -56,6 +66,8 @@ const MAX_SOURCE_ARTISTS = 80
 /** Playing an artist from a source this many times makes it part of that source. */
 const MIN_SOURCE_PLAYS = 2
 const NAMES_PER_EDGE = 3
+/** The start of an imported history makes every artist look newly found; skip it for "found together". */
+const DISCOVERY_WARMUP_DAYS = 30
 
 export function getArtistWeb(userId: string, size = DEFAULT_WEB_SIZE): ArtistWeb {
   return memo(`artist-web:${userId}:${size}`, () => buildArtistWeb(userId, size))
@@ -65,10 +77,13 @@ function buildArtistWeb(userId: string, size: number): ArtistWeb {
   let nodes = topArtists(userId, size)
   let index = new Map(nodes.map((node, i) => [node.name, i]))
   attachImages(nodes, index)
+  let { years, firstDays } = attachYears(userId, nodes, index)
 
   let sessions = sessionPairs(userId, index)
   let playlists = playlistPairs(userId, index)
   let sources = sourcePairs(userId, index)
+  let features = featurePairs(userId, index)
+  let discovered = discoveryPairs(firstDays, index)
 
   let edges = new Map<string, WebEdge>()
   let edgeFor = (key: string) => {
@@ -92,10 +107,26 @@ function buildArtistWeb(userId: string, size: number): ArtistWeb {
     edgeFor(key).sources = { count: shared.length, names: shared.slice(0, NAMES_PER_EDGE), score }
   }
 
+  for (let [key, score] of strongest(features.weights, nodes.length)) {
+    let shared = features.shared.get(key)!
+    edgeFor(key).features = { count: shared.length, names: shared.slice(0, NAMES_PER_EDGE), score }
+  }
+  for (let [key, score] of strongest(discovered.weights, nodes.length)) {
+    let { day, size } = discovered.days.get(key)!
+    edgeFor(key).discovered = { day, others: size - 2, score }
+  }
+
   return {
     nodes,
     edges: [...edges.values()],
-    totals: { sessions: sessions.transitions, playlists: playlists.playlists, sources: sources.sources },
+    totals: {
+      sessions: sessions.transitions,
+      playlists: playlists.playlists,
+      sources: sources.sources,
+      features: features.songs,
+      discovered: discovered.groups,
+    },
+    years,
   }
 }
 
@@ -104,7 +135,7 @@ function topArtists(userId: string, size: number): WebNode[] {
     .query<WebNode, [string, number]>(
       `SELECT artist_name AS name, count(*) AS plays, sum(ms_played) AS ms,
               count(DISTINCT coalesce(track_uri, track_name)) AS tracks,
-              min(played_at) AS firstPlayed, max(played_at) AS lastPlayed, NULL AS imageUrl
+              min(played_at) AS firstPlayed, max(played_at) AS lastPlayed, NULL AS imageUrl, NULL AS years
        FROM plays WHERE user_id = ? AND ms_played >= ${MIN_STREAM_MS}
        GROUP BY artist_name ORDER BY plays DESC, name LIMIT ?`,
     )
@@ -126,6 +157,106 @@ function creditedNode(credited: string | null, index: Map<string, number>): numb
     if (found !== undefined) return found
   }
   return undefined
+}
+
+/** Every node credited on a song, reading the ", "-joined credits left to right (longest names first). */
+function creditedNodes(credited: string, index: Map<string, number>): number[] {
+  let parts = credited.split(', ')
+  let found: number[] = []
+  for (let start = 0; start < parts.length; ) {
+    let matched = 0
+    for (let end = parts.length; end > start; end--) {
+      let node = index.get(parts.slice(start, end).join(', '))
+      if (node !== undefined) {
+        if (!found.includes(node)) found.push(node)
+        matched = end - start
+        break
+      }
+    }
+    start += matched || 1
+  }
+  return found
+}
+
+function attachYears(userId: string, nodes: WebNode[], index: Map<string, number>) {
+  let rows = db
+    .query<{ artist: string; year: number; plays: number; firstDay: string }, [string]>(
+      `SELECT artist_name AS artist, CAST(substr(local_day, 1, 4) AS INTEGER) AS year, count(*) AS plays, min(local_day) AS firstDay
+       FROM plays WHERE user_id = ? AND ms_played >= ${MIN_STREAM_MS} GROUP BY artist_name, year`,
+    )
+    .all(userId)
+  // Every artist's first day (one scan serves the replay and "found together").
+  let firstDays = new Map<string, string>()
+  for (let row of rows) {
+    let known = firstDays.get(row.artist)
+    if (!known || row.firstDay < known) firstDays.set(row.artist, row.firstDay)
+  }
+  let first = Infinity
+  let last = -Infinity
+  for (let row of rows) {
+    if (!index.has(row.artist)) continue
+    first = Math.min(first, row.year)
+    last = Math.max(last, row.year)
+  }
+  if (!Number.isFinite(first)) first = last = new Date().getFullYear()
+  for (let node of nodes) node.years = Array.from({ length: last - first + 1 }, () => 0)
+  for (let row of rows) {
+    let i = index.get(row.artist)
+    if (i !== undefined) nodes[i]!.years[row.year - first] = row.plays
+  }
+  return { years: { first, last }, firstDays }
+}
+
+/** Songs that credit two of your artists (only songs you've played or keep in your playlists). */
+function featurePairs(userId: string, index: Map<string, number>) {
+  let rows = db
+    .query<{ name: string; credited: string }, [string, string]>(
+      `SELECT t.name, t.artist_name AS credited FROM tracks t
+       WHERE t.artist_name LIKE '%, %'
+         AND (EXISTS (SELECT 1 FROM plays p WHERE p.user_id = ? AND p.track_uri = t.uri)
+           OR EXISTS (SELECT 1 FROM playlist_tracks pt WHERE pt.user_id = ? AND pt.track_uri = t.uri))`,
+    )
+    .all(userId, userId)
+  let weights = new Map<string, number>()
+  let shared = new Map<string, string[]>()
+  let songs = 0
+  for (let row of rows) {
+    let credited = creditedNodes(row.credited, index)
+    if (credited.length < 2) continue
+    songs++
+    for (let i = 0; i < credited.length; i++) {
+      for (let j = i + 1; j < credited.length; j++) {
+        let key = pairKey(credited[i]!, credited[j]!)
+        // Versions of one song (remaster, live, radio edit) count once.
+        let title = row.name.replace(/\s+[-(\[].*$/, '')
+        let titles = shared.get(key) ?? []
+        if (titles.some((known) => known.toLowerCase() === title.toLowerCase())) continue
+        titles.push(title)
+        shared.set(key, titles)
+        add(weights, key, 1)
+      }
+    }
+  }
+  return { weights, shared, songs }
+}
+
+/** Artists first heard on the same day (after the history's first month, when everything is "new"). */
+function discoveryPairs(firstDays: Map<string, string>, index: Map<string, number>) {
+  let rows = [...firstDays].map(([artist, day]) => ({ artist, day }))
+  let start = rows.reduce((min, row) => (row.day < min ? row.day : min), '9999-12-31')
+  let warmup = start === '9999-12-31' ? start : Temporal.PlainDate.from(start).add({ days: DISCOVERY_WARMUP_DAYS }).toString()
+  let groups = new Map<string, { name: string; members: Set<number> }>()
+  for (let row of rows) {
+    let node = index.get(row.artist)
+    if (node === undefined || row.day < warmup) continue
+    let group = groups.get(row.day)
+    if (!group) groups.set(row.day, (group = { name: row.day, members: new Set() }))
+    group.members.add(node)
+  }
+  let pairs = groupPairs(groups)
+  let days = new Map<string, { day: string; size: number }>()
+  for (let [key, names] of pairs.shared) days.set(key, { day: names[0]!, size: groups.get(names[0]!)!.members.size })
+  return { weights: pairs.weights, days, groups: pairs.groups }
 }
 
 function attachImages(nodes: WebNode[], index: Map<string, number>) {

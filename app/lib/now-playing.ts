@@ -89,7 +89,10 @@ async function fetchLive(userId: string, client: SpotifyClient): Promise<LiveEnt
     entry.value = has(PLAYBACK_STATE_SCOPE) ? await client.playbackState() : await client.currentlyPlaying()
     entry.fetchedAt = Date.now()
     let item = entry.value?.item
-    if (item?.type === 'track' && !item.is_local) rememberTrack(item)
+    if (item?.type === 'track' && !item.is_local) {
+      rememberTrack(item)
+      rememberLive(userId, item, entry.value!, entry.fetchedAt)
+    }
   } catch (error) {
     if (error instanceof SpotifyAuthError) return { ...entry, live: 'unavailable', ttl: 60_000 }
     if (error instanceof SpotifyApiError && (error.status === 401 || error.status === 403)) return { ...entry, live: 'reconnect', ttl: 60_000 }
@@ -129,6 +132,30 @@ function rememberTrack(track: SpotifyTrack) {
   if (!row?.enriched || !row.released) upsertTrack(track)
 }
 
+const rememberLiveQuery = db.query(
+  `INSERT INTO last_live (user_id, track_uri, track_name, artist_name, context_uri, progress_ms, seen_at)
+   VALUES ($user, $uri, $name, $artist, $context, $progress, $seen)
+   ON CONFLICT (user_id) DO UPDATE SET track_uri = excluded.track_uri, track_name = excluded.track_name,
+     artist_name = excluded.artist_name, context_uri = excluded.context_uri,
+     progress_ms = excluded.progress_ms, seen_at = excluded.seen_at`,
+)
+
+/**
+ * Keep the last live track: Spotify forgets a paused session after a while, and a song paused
+ * partway never reaches the play log, so without this the badge would jump back to the song before.
+ */
+function rememberLive(userId: string, track: SpotifyTrack, value: CurrentlyPlaying, seenAt: number) {
+  rememberLiveQuery.run({
+    user: userId,
+    uri: track.uri,
+    name: track.name,
+    artist: track.artists[0]?.name ?? 'Unknown',
+    context: value.context?.uri ?? null,
+    progress: value.progress_ms,
+    seen: seenAt,
+  })
+}
+
 function trackKey(uri: string | null, name: string, artist: string) {
   return uri ?? `${name}|${artist}`
 }
@@ -162,9 +189,32 @@ interface LastPlayRow {
   releaseDate: string | null
   contextUri: string | null
   contextName: string | null
+  /** Where a song cut short was left, when it comes from the last live sighting. */
+  progressMs?: number | null
 }
 
+/** The newest of the play log and the last track seen live. */
 function lastPlay(userId: string, now: number): LastPlayRow | null {
+  let logged = loggedPlay(userId, now)
+  let live = db
+    .query<LastPlayRow, [string, number]>(
+      `SELECT l.seen_at AS playedAt, l.track_uri AS uri, l.track_name AS name, l.artist_name AS artist,
+              t.album_name AS album, t.album_uri AS albumUri, t.artist_name AS artists,
+              t.image_url AS imageUrl, t.duration_ms AS durationMs, t.release_date AS releaseDate,
+              l.context_uri AS contextUri, c.name AS contextName, l.progress_ms AS progressMs
+       FROM last_live l
+         LEFT JOIN tracks t ON t.uri = l.track_uri
+         LEFT JOIN contexts c ON c.uri = l.context_uri
+       WHERE l.user_id = ? AND l.seen_at <= ?`,
+    )
+    .get(userId, now)
+  // A logged play's time is when it ended, so a song heard through to the end wins over its own
+  // live sighting; only something cut short (paused, then abandoned) is newer than the log.
+  if (live && (!logged || live.playedAt > logged.playedAt)) return live
+  return logged
+}
+
+function loggedPlay(userId: string, now: number): LastPlayRow | null {
   return db
     .query<LastPlayRow, [string, number]>(
       `SELECT p.played_at AS playedAt, p.track_uri AS uri, p.track_name AS name, p.artist_name AS artist,
@@ -201,7 +251,7 @@ function recentFallback(userId: string, live: LiveStatus, now: number, canContro
       durationMs: row.durationMs,
       releaseDate: row.releaseDate,
     },
-    progressMs: null,
+    progressMs: row.progressMs ?? null,
     sampledAt: now,
     playedAt: row.playedAt,
     context: row.contextUri && row.contextName ? { uri: row.contextUri, name: row.contextName } : null,
@@ -248,7 +298,7 @@ export function peekNowPlaying(userId: string, now = Date.now()): NowPlaying {
 // --- Player commands ---------------------------------------------------------------------------
 
 export type PlayerCommand =
-  | { action: 'play'; uri?: string }
+  | { action: 'play'; uri?: string; positionMs?: number }
   | { action: 'pause' }
   | { action: 'next' }
   | { action: 'previous' }
@@ -264,8 +314,12 @@ export function parseCommand(form: FormData): PlayerCommand | null {
   let action = String(form.get('action') ?? '')
   let uri = String(form.get('uri') ?? '')
   switch (action) {
-    case 'play':
-      return uri ? (TRACK_URI.test(uri) ? { action, uri } : null) : { action }
+    case 'play': {
+      if (!uri) return { action }
+      if (!TRACK_URI.test(uri)) return null
+      let positionMs = Number(form.get('positionMs') ?? 0)
+      return Number.isFinite(positionMs) && positionMs > 0 ? { action, uri, positionMs: Math.round(positionMs) } : { action, uri }
+    }
     case 'pause':
     case 'next':
     case 'previous':
@@ -292,7 +346,7 @@ export async function runCommand(userId: string, command: PlayerCommand, client?
   try {
     switch (command.action) {
       case 'play':
-        await client.play(command.uri ? { uris: [command.uri] } : undefined)
+        await client.play(command.uri ? { uris: [command.uri], positionMs: command.positionMs } : undefined)
         break
       case 'pause':
         await client.pause()

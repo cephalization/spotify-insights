@@ -166,6 +166,19 @@ const migrations = [
   ) WITHOUT ROWID;
   CREATE INDEX playlist_tracks_track ON playlist_tracks (user_id, track_uri);
   `,
+  // The last track Spotify reported live, so a song paused partway (which never reaches the play
+  // log) is still what the badge shows after Spotify drops the idle session.
+  `
+  CREATE TABLE last_live (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    track_uri TEXT NOT NULL,
+    track_name TEXT NOT NULL,
+    artist_name TEXT NOT NULL,         -- the first credited artist, as the play log files it
+    context_uri TEXT,
+    progress_ms INTEGER,
+    seen_at INTEGER NOT NULL
+  );
+  `,
 ]
 
 export type DB = Database

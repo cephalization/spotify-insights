@@ -42,8 +42,8 @@ function fakeClient(answer: () => CurrentlyPlaying | null | Promise<CurrentlyPla
       let value = await answer()
       return value && { ...value, device: { id: 'd1', name: 'Studio Mac', type: 'Computer', volume_percent: 50, is_active: true }, shuffle_state: false, repeat_state: 'off' }
     },
-    async play(options?: { uris?: string[] }) {
-      calls.commands.push(`play${options?.uris ? `:${options.uris[0]}` : ''}`)
+    async play(options?: { uris?: string[]; positionMs?: number }) {
+      calls.commands.push(`play${options?.uris ? `:${options.uris[0]}` : ''}${options?.positionMs ? `@${options.positionMs}` : ''}`)
     },
     async pause() {
       calls.commands.push('pause')
@@ -189,6 +189,8 @@ test('commands from forms are validated', () => {
   expect(parseCommand(form({ action: 'seek', positionMs: '-5' }))).toBeNull()
   expect(parseCommand(form({ action: 'seek', positionMs: '1500' }))).toEqual({ action: 'seek', positionMs: 1500 })
   expect(parseCommand(form({ action: 'play' }))).toEqual({ action: 'play' })
+  expect(parseCommand(form({ action: 'play', uri: 'spotify:track:abc123', positionMs: '61000.4' }))).toEqual({ action: 'play', uri: 'spotify:track:abc123', positionMs: 61000 })
+  expect(parseCommand(form({ action: 'play', uri: 'spotify:track:abc123', positionMs: 'soon' }))).toEqual({ action: 'play', uri: 'spotify:track:abc123' })
   expect(parseCommand(form({ action: 'volume' }))).toBeNull()
 })
 
@@ -198,6 +200,28 @@ test('with nothing playing, the badge shows the last play from the log', async (
   expect(nowPlaying).toMatchObject({ state: 'recent', live: 'ok', track: { name: 'Last One', artist: 'Someone' } })
   expect(nowPlaying.playedAt).toBeGreaterThan(Date.now() - DAY)
   expect(nextPollMs(nowPlaying)).toBe(10_000)
+})
+
+test('a song paused and abandoned stays on the badge after Spotify forgets the session', async () => {
+  // Paused partway: Spotify still reports it, but it never reaches the play log.
+  let answer: CurrentlyPlaying | null = playing(track('cut', 'Cut Short'), 95_000, false)
+  let { client, calls } = fakeClient(() => answer)
+  expect(await getNowPlaying(USER, client)).toMatchObject({ state: 'paused', track: { name: 'Cut Short' } })
+
+  // Later the idle session is gone and Spotify reports nothing.
+  answer = null
+  resetNowPlayingCache()
+  let nowPlaying = await getNowPlaying(USER, client)
+  expect(nowPlaying).toMatchObject({ state: 'recent', progressMs: 95_000, track: { name: 'Cut Short', artist: 'Star', imageUrl: 'https://img/640' } })
+  expect(peekNowPlaying(USER, Date.now() + 120_000).track?.name).toBe('Cut Short')
+
+  // Pressing play picks it up where it was left.
+  await runCommand(USER, { action: 'play', uri: 'spotify:track:cut', positionMs: 95_000 }, client)
+  expect(calls.commands).toEqual(['play:spotify:track:cut@95000'])
+
+  // A play logged after it (heard elsewhere while the app was closed) wins again.
+  insertPlays(USER, 'sync', [{ playedAt: Date.now() + 1000, trackUri: 'spotify:track:newer', trackName: 'Newer', artistName: 'Someone', albumName: null, msPlayed: 200_000 }])
+  expect(peekNowPlaying(USER, Date.now() + 120_000).track?.name).toBe('Newer')
 })
 
 test('accounts without the now-playing scope fall back without calling Spotify', async () => {

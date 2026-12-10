@@ -694,8 +694,11 @@ export const NowPlayingBadge = clientEntry(
 
     function onCommand(action: Action) {
       let track = payload.nowPlaying.track
-      // Nothing live: "play" starts the last-played song.
-      if (action === 'play' && payload.nowPlaying.state === 'recent' && track?.uri) void command({ action, uri: track.uri })
+      // Nothing live: "play" starts the last-played song, from where it was left if it was cut short.
+      if (action === 'play' && payload.nowPlaying.state === 'recent' && track?.uri) {
+        let at = payload.nowPlaying.progressMs
+        void command({ action, uri: track.uri, ...(at ? { positionMs: String(at) } : {}) })
+      }
       else void command({ action })
     }
 

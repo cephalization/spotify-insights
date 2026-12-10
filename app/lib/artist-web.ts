@@ -69,15 +69,46 @@ const NAMES_PER_EDGE = 3
 /** The start of an imported history makes every artist look newly found; skip it for "found together". */
 const DISCOVERY_WARMUP_DAYS = 30
 
-export function getArtistWeb(userId: string, size = DEFAULT_WEB_SIZE): ArtistWeb {
-  return memo(`artist-web:${userId}:${size}`, () => buildArtistWeb(userId, size))
+/**
+ * Building the web reads the whole play log (a second or two for a long history), and almost any
+ * write invalidates the shared memo cache (a new song seen live, an enrichment batch). A web a few
+ * minutes old looks the same, so it's kept until data changed AND it's this old.
+ */
+const WEB_MAX_AGE_MS = 15 * 60_000
+const webCache = new Map<string, { at: number; value: ArtistWeb }>()
+
+export function getArtistWeb(userId: string, size = DEFAULT_WEB_SIZE, now = Date.now()): ArtistWeb {
+  let key = `artist-web:${userId}:${size}`
+  let kept = webCache.get(key)
+  if (kept && now - kept.at < WEB_MAX_AGE_MS) return kept.value
+  let value = memo(key, () => buildArtistWeb(userId, size))
+  if (kept?.value !== value) webCache.set(key, { at: now, value })
+  return value
+}
+
+/** Builds the default web ahead of time (after a sync), so the page doesn't wait for it. Never throws. */
+export function warmArtistWeb(userId: string) {
+  setTimeout(() => {
+    try {
+      webCache.delete(`artist-web:${userId}:${DEFAULT_WEB_SIZE}`)
+      getArtistWeb(userId)
+    } catch (error) {
+      console.warn(`[artist-web] ${userId}: ${(error as Error).message ?? error}`)
+    }
+  }, 0)
+}
+
+/** For tests. */
+export function resetArtistWebCache() {
+  webCache.clear()
 }
 
 function buildArtistWeb(userId: string, size: number): ArtistWeb {
-  let nodes = topArtists(userId, size)
+  let perYear = artistYears(userId)
+  let nodes = topArtists(userId, perYear, size)
   let index = new Map(nodes.map((node, i) => [node.name, i]))
   attachImages(nodes, index)
-  let { years, firstDays } = attachYears(userId, nodes, index)
+  let { years, firstDays } = attachYears(perYear, nodes, index)
 
   let sessions = sessionPairs(userId, index)
   let playlists = playlistPairs(userId, index)
@@ -130,16 +161,48 @@ function buildArtistWeb(userId: string, size: number): ArtistWeb {
   }
 }
 
-function topArtists(userId: string, size: number): WebNode[] {
+interface ArtistYear {
+  artist: string
+  year: number
+  plays: number
+  ms: number
+  firstPlayed: number
+  lastPlayed: number
+  firstDay: string
+}
+
+/** One pass over the play log, per artist and year: it serves the ranking, the replay and discovery. */
+function artistYears(userId: string): ArtistYear[] {
   return db
-    .query<WebNode, [string, number]>(
-      `SELECT artist_name AS name, count(*) AS plays, sum(ms_played) AS ms,
-              count(DISTINCT coalesce(track_uri, track_name)) AS tracks,
-              min(played_at) AS firstPlayed, max(played_at) AS lastPlayed, NULL AS imageUrl, NULL AS years
-       FROM plays WHERE user_id = ? AND ms_played >= ${MIN_STREAM_MS}
-       GROUP BY artist_name ORDER BY plays DESC, name LIMIT ?`,
+    .query<ArtistYear, [string]>(
+      `SELECT artist_name AS artist, CAST(substr(local_day, 1, 4) AS INTEGER) AS year, count(*) AS plays,
+              sum(ms_played) AS ms, min(played_at) AS firstPlayed, max(played_at) AS lastPlayed, min(local_day) AS firstDay
+       FROM plays WHERE user_id = ? AND ms_played >= ${MIN_STREAM_MS} GROUP BY artist_name, year`,
     )
-    .all(userId, size)
+    .all(userId)
+}
+
+function topArtists(userId: string, perYear: ArtistYear[], size: number): WebNode[] {
+  let all = new Map<string, WebNode>()
+  for (let row of perYear) {
+    let node = all.get(row.artist)
+    if (!node) {
+      all.set(row.artist, { name: row.artist, plays: row.plays, ms: row.ms, tracks: 0, firstPlayed: row.firstPlayed, lastPlayed: row.lastPlayed, imageUrl: null, years: [] })
+      continue
+    }
+    node.plays += row.plays
+    node.ms += row.ms
+    node.firstPlayed = Math.min(node.firstPlayed, row.firstPlayed)
+    node.lastPlayed = Math.max(node.lastPlayed, row.lastPlayed)
+  }
+  let nodes = [...all.values()].sort((p, q) => q.plays - p.plays || (p.name < q.name ? -1 : p.name > q.name ? 1 : 0)).slice(0, size)
+  // Distinct songs, for the chosen few only (the artist index makes this cheap).
+  let songs = db.query<{ tracks: number }, [string, string]>(
+    `SELECT count(DISTINCT coalesce(track_uri, track_name)) AS tracks FROM plays
+     WHERE user_id = ? AND artist_name = ? AND ms_played >= ${MIN_STREAM_MS}`,
+  )
+  for (let node of nodes) node.tracks = songs.get(userId, node.name)?.tracks ?? 0
+  return nodes
 }
 
 /**
@@ -178,13 +241,7 @@ function creditedNodes(credited: string, index: Map<string, number>): number[] {
   return found
 }
 
-function attachYears(userId: string, nodes: WebNode[], index: Map<string, number>) {
-  let rows = db
-    .query<{ artist: string; year: number; plays: number; firstDay: string }, [string]>(
-      `SELECT artist_name AS artist, CAST(substr(local_day, 1, 4) AS INTEGER) AS year, count(*) AS plays, min(local_day) AS firstDay
-       FROM plays WHERE user_id = ? AND ms_played >= ${MIN_STREAM_MS} GROUP BY artist_name, year`,
-    )
-    .all(userId)
+function attachYears(rows: ArtistYear[], nodes: WebNode[], index: Map<string, number>) {
   // Every artist's first day (one scan serves the replay and "found together").
   let firstDays = new Map<string, string>()
   for (let row of rows) {

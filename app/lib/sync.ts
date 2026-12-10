@@ -1,4 +1,5 @@
 import { markContextUnavailable, upsertPlaylistContext, upsertTrack } from './catalog.ts'
+import { warmArtistWeb } from './artist-web.ts'
 import { db } from './db.ts'
 import { enrichLibrary, isEnriching } from './enrich.ts'
 import { insertPlays } from './plays.ts'
@@ -65,6 +66,9 @@ async function runSync(userId: string, client: SpotifyClient): Promise<SyncResul
 
     let newest = Math.max(0, ...recent.items.map((item) => Date.parse(item.played_at)))
     markSynced(userId, newest || null)
+
+    // New plays change the artist web; rebuild it now rather than on the next page view.
+    if (result.newPlays) warmArtistWeb(userId)
 
     result.resolvedContexts = await resolveContexts(userId, client)
     // A large post-import enrichment may already be running; don't block the sync on it.

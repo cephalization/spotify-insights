@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'bun:test'
 
 import { convexHull, detectScenes } from '../app/actions/web/public/scenes.ts'
-import { getArtistWeb, SESSION_GAP_MS, type ArtistWeb } from '../app/lib/artist-web.ts'
+import { getArtistWeb, resetArtistWebCache, SESSION_GAP_MS, type ArtistWeb } from '../app/lib/artist-web.ts'
 import { db } from '../app/lib/db.ts'
 import { insertPlays } from '../app/lib/plays.ts'
 
@@ -30,6 +30,7 @@ function edge(web: ArtistWeb, a: string, b: string) {
 }
 
 beforeEach(() => {
+  resetArtistWebCache()
   for (let table of ['plays', 'tracks', 'contexts', 'users']) db.run(`DELETE FROM ${table}`)
   db.query("INSERT INTO users (id, time_zone) VALUES (?, 'UTC')").run(USER)
 })
@@ -177,4 +178,13 @@ test('scenes: two tight groups joined by one weak tie come apart, largest first'
 
 test('convex hull', () => {
   expect(convexHull([[0, 0], [2, 0], [1, 1], [2, 2], [0, 2], [1, 0.5]]).length).toBe(4)
+})
+
+test('a recent web is reused for a while even after small writes, then rebuilt', () => {
+  insertPlays(USER, 'history', session(T0, ['Ada', 'Bo']))
+  let now = Date.now()
+  let first = getArtistWeb(USER, 150, now)
+  insertPlays(USER, 'history', session(T0 + 10 * SESSION_GAP_MS, ['Cy', 'Cy']))
+  expect(getArtistWeb(USER, 150, now + 60_000)).toBe(first)
+  expect(getArtistWeb(USER, 150, now + 16 * MIN).nodes.map((node) => node.name)).toContain('Cy')
 })

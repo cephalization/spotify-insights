@@ -104,13 +104,14 @@ export function resetArtistWebCache() {
 }
 
 function buildArtistWeb(userId: string, size: number): ArtistWeb {
-  let perYear = artistYears(userId)
-  let nodes = topArtists(userId, perYear, size)
+  let log = readLog(userId)
+  let perYear = artistYears(log)
+  let nodes = topArtists(log, perYear, size)
   let index = new Map(nodes.map((node, i) => [node.name, i]))
   attachImages(nodes, index)
   let { years, firstDays } = attachYears(perYear, nodes, index)
 
-  let sessions = sessionPairs(userId, index)
+  let sessions = sessionPairs(log, index)
   let playlists = playlistPairs(userId, index)
   let sources = sourcePairs(userId, index)
   let features = featurePairs(userId, index)
@@ -171,18 +172,41 @@ interface ArtistYear {
   firstDay: string
 }
 
-/** One pass over the play log, per artist and year: it serves the ranking, the replay and discovery. */
-function artistYears(userId: string): ArtistYear[] {
+/** [played_at, ms_played, artist_name, local_day, song key], oldest first. */
+type LogRow = [number, number, string, string, string]
+
+/**
+ * The whole play log (counted plays only), read once in time order. Everything that needs every
+ * play works from this in memory: grouping in JS beats SQLite's GROUP BY over half a million rows.
+ */
+function readLog(userId: string): LogRow[] {
   return db
-    .query<ArtistYear, [string]>(
-      `SELECT artist_name AS artist, CAST(substr(local_day, 1, 4) AS INTEGER) AS year, count(*) AS plays,
-              sum(ms_played) AS ms, min(played_at) AS firstPlayed, max(played_at) AS lastPlayed, min(local_day) AS firstDay
-       FROM plays WHERE user_id = ? AND ms_played >= ${MIN_STREAM_MS} GROUP BY artist_name, year`,
+    .query<Record<string, never>, [string]>(
+      `SELECT played_at, ms_played, artist_name, local_day, coalesce(track_uri, track_name) FROM plays
+       WHERE user_id = ? AND ms_played >= ${MIN_STREAM_MS} ORDER BY played_at`,
     )
-    .all(userId)
+    .values(userId) as LogRow[]
 }
 
-function topArtists(userId: string, perYear: ArtistYear[], size: number): WebNode[] {
+/** Per artist and year: it serves the ranking, the replay and discovery. */
+function artistYears(log: LogRow[]): ArtistYear[] {
+  let groups = new Map<string, ArtistYear>()
+  for (let [playedAt, ms, artist, day] of log) {
+    let year = Number(day.slice(0, 4))
+    let key = `${year}\u0000${artist}`
+    let group = groups.get(key)
+    // The log is in time order, so the first play seen is the earliest.
+    if (!group) groups.set(key, { artist, year, plays: 1, ms, firstPlayed: playedAt, lastPlayed: playedAt, firstDay: day })
+    else {
+      group.plays++
+      group.ms += ms
+      group.lastPlayed = playedAt
+    }
+  }
+  return [...groups.values()]
+}
+
+function topArtists(log: LogRow[], perYear: ArtistYear[], size: number): WebNode[] {
   let all = new Map<string, WebNode>()
   for (let row of perYear) {
     let node = all.get(row.artist)
@@ -196,12 +220,10 @@ function topArtists(userId: string, perYear: ArtistYear[], size: number): WebNod
     node.lastPlayed = Math.max(node.lastPlayed, row.lastPlayed)
   }
   let nodes = [...all.values()].sort((p, q) => q.plays - p.plays || (p.name < q.name ? -1 : p.name > q.name ? 1 : 0)).slice(0, size)
-  // Distinct songs, for the chosen few only (the artist index makes this cheap).
-  let songs = db.query<{ tracks: number }, [string, string]>(
-    `SELECT count(DISTINCT coalesce(track_uri, track_name)) AS tracks FROM plays
-     WHERE user_id = ? AND artist_name = ? AND ms_played >= ${MIN_STREAM_MS}`,
-  )
-  for (let node of nodes) node.tracks = songs.get(userId, node.name)?.tracks ?? 0
+  // Distinct songs, for the chosen few only.
+  let songs = new Map(nodes.map((node) => [node.name, new Set<string>()]))
+  for (let row of log) songs.get(row[2])?.add(row[4])
+  for (let node of nodes) node.tracks = songs.get(node.name)!.size
   return nodes
 }
 
@@ -337,16 +359,10 @@ function add(map: Map<string, number>, key: string, by: number) {
 }
 
 /** Back-to-back plays of two different artists within one session. */
-function sessionPairs(userId: string, index: Map<string, number>) {
+function sessionPairs(rows: LogRow[], index: Map<string, number>) {
   let weights = new Map<string, number>()
   let directed = new Map<string, { ab: number; ba: number }>()
   let transitions = 0
-  let rows = db
-    .query<Record<string, never>, [string]>(
-      `SELECT played_at, ms_played, artist_name FROM plays
-       WHERE user_id = ? AND ms_played >= ${MIN_STREAM_MS} ORDER BY played_at`,
-    )
-    .values(userId) as [number, number, string][]
 
   let prevEnd = -Infinity
   let prevArtist: string | null = null
